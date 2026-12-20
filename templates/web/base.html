@@ -111,6 +111,13 @@
             {% endif %}
             {% endwith %}
 
+            {% if english_sections is defined %}
+            {% from "web/_translation_status.html" import profile_status %}
+            <aside style="padding:.7rem 1rem;margin-bottom:1rem;border-left:4px solid #3296ab;background:#3296ab12">
+                {{ tr('profile.english','Anglais') }} · {{ profile_status(english_sections,'en') }}
+                <a style="margin-left:.75rem" href="{{ url_for('translations.index',kind=translation_target[0],ident=translation_target[1],lang='en') }}">Gérer la traduction →</a>
+            </aside>
+            {% endif %}
             {% block content %}{% endblock %}
         </main>
     </div>

@@ -1,0 +1,16 @@
+{% macro profile_status(rows, code) %}
+  {% set approved = rows|selectattr('public')|list|length %}
+  {% set pending = rows|selectattr('status','equalto','pending')|list|length %}
+  {% set stale = rows|selectattr('live_status','equalto','stale')|list|length %}
+  <strong>
+    {% if not rows %}Aucun texte à traduire
+    {% elif not approved and not pending and code=='en' %}Aucune traduction anglaise
+    {% elif not approved %}Aucune traduction validée
+    {% elif approved < rows|length %}Traduction partielle
+    {% elif stale %}Traduction à actualiser
+    {% else %}Traduction validée{% endif %}
+  </strong>
+  {% if rows %} · {{ tr('profile.approved','Sections validées') }} : {{ approved }}/{{ rows|length }}{% endif %}
+  {% if pending %} · {{ pending }} {{ tr('profile.pending','à réviser') }}{% endif %}
+  {% if stale %} · {{ stale }} {{ tr('profile.stale','à actualiser') }}{% endif %}
+{% endmacro %}

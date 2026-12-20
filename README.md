@@ -111,7 +111,11 @@ n'est lancée au démarrage ni pendant la consultation.
    La validation publie la version enregistrée, pas le contenu non sauvegardé
    des champs. Seuls les administrateurs et réviseurs de la langue valident.
    L'activation publique exige un catalogue d'interface et PDF à jour.
-4. Ouvrir une fiche puis **Langues et traductions**, ou filtrer les lots
+4. Sur une fiche, **Gérer la traduction** ouvre le suivi anglais. **Voir la requête IA**
+   affiche les textes et le glossaire sans appel payant. **Traduire la fiche avec l’IA**
+   traite les sections manquantes ou périmées sans recharger la page. Garder l’onglet
+   ouvert, puis déplier les propositions pour les vérifier avant validation.
+   Pour plusieurs fiches, filtrer les lots
    par pays et région (25 fiches par défaut, maximum 100). Les lots
    ne publient rien. Reprendre depuis l'historique avec le même compte et
    une clé configurée. En cas de réponse incertaine, vérifier la consommation

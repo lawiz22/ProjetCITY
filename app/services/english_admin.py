@@ -1,6 +1,28 @@
 """Offline English suggestions for administration, settings and tools."""
 
 LABELS = {
+    "Aucun texte à traduire": "No text to translate",
+    "Aucune traduction anglaise": "No English translation",
+    "Aucune traduction validée": "No approved translation",
+    "Traduction partielle": "Partially translated",
+    "Traduction à actualiser": "Translation needs updating",
+    "Traduction validée": "Translation approved",
+    "Sections validées": "Approved sections", "à réviser": "pending review", "à actualiser": "outdated",
+    "Gérer la traduction →": "Manage translation →",
+    "Voir la requête IA": "Preview AI request", "Requête IA": "AI request",
+    "Traduire la fiche avec l’IA": "Translate profile with AI",
+    "Sections manquantes ou à actualiser": "Missing or outdated sections",
+    "Changer de fiche ou de langue": "Change profile or language",
+    "Choisir une fiche": "Select a profile", "Filtrer les sections": "Filter sections",
+    "Réponse incertaine. Vérifiez la fiche avant de réessayer.": "Uncertain response. Check the profile before retrying.",
+    "Propositions enregistrées. Actualisez la fiche pour les voir.": "Suggestions saved. Refresh the profile to view them.",
+    "Enregistrez vos modifications avant de traduire.": "Save your changes before translating.",
+    "Préparation de la requête…": "Preparing request…",
+    "Aperçu seulement. Aucun appel IA.": "Preview only. No AI request sent.",
+    "La requête a changé. Vérifiez le nouvel aperçu.": "The request has changed. Check the new preview.",
+    "Traduction en cours… Vous pouvez consulter les sections.": "Translating… You can still browse sections.",
+    "Propositions à réviser : {count}. Aucune publication automatique.":
+        "Suggestions to review: {count}. Nothing was published automatically.",
     "Fournisseur IA": "AI provider", "(pas de clé)": "(no key)", "Modèle": "Model",
     "manquante": "missing", "🔧 Régénération IA par étape": "🔧 Regenerate with AI by step",
     "Étape(s) manquante(s) — régénère et importe automatiquement":

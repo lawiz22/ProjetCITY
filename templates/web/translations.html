@@ -1,5 +1,6 @@
 {% extends "web/base.html" %}
 {% from "web/_ai_provider_picker.html" import ai_provider_picker %}
+{% from "web/_translation_status.html" import profile_status %}
 {% macro hidden() %}
 <input type="hidden" name="csrf" value="{{ translation_csrf() }}">
 <input type="hidden" name="lang" value="{{ lang }}">
@@ -23,12 +24,43 @@
 .tx summary {cursor:pointer;font-weight:600}
 .tx .pair {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:1rem}
 .tx .pair p {white-space:pre-wrap}
+.tx>* {min-width:0}
+.tx .tx-section {border-top:1px solid #8598aa66;padding:.65rem 0}
+.tx .tx-section summary {font-weight:500}
+.tx .tx-section article {margin-top:.6rem}
+.tx pre {white-space:pre-wrap;overflow:auto;max-height:16rem;overflow-wrap:anywhere}
+.tx button:disabled {opacity:.55;cursor:wait}
+.tx #tx-status {border-left:4px solid #3296ab;padding:.8rem;background:#3296ab12}
+.tx #tx-status h2 {margin:0 0 .4rem}
 </style>
 {% endblock %}
 {% block content %}
 {% set states = {'active':tr('language.active','Publique'), 'draft':tr('language.draft','Préparation'), 'disabled':tr('language.disabled','Désactivée')} %}
 {% set statuses = {'missing':tr('section.missing','Manquantes'), 'pending':tr('section.pending','À réviser'), 'current':tr('section.current','À jour'), 'stale':tr('section.stale','À actualiser')} %}
 <div class="tx">
+  {% if kind!='ui' and ident %}
+  <div id="tx-status">
+    <h2>{{ profile_name or kinds[kind] }} · {{ language.name }}</h2>
+    {{ profile_status(sections,lang) }}
+  </div>
+  {% if editable and total %}
+  {{ ai_provider_picker() }}
+  <div id="tx-actions">
+    {% if counts.missing or counts.stale %}
+    <form method="post" class="tx-generate">{{ hidden() }}
+      <button type="button" data-preview>Voir la requête IA</button>
+      <button name="action" value="generate_fiche">Traduire la fiche avec l’IA</button>
+      <small>{{ tr('profile.scope','Sections manquantes ou à actualiser') }} : {{ counts.missing + counts.stale }}</small>
+    </form>
+    {% endif %}
+  </div>
+  <div id="tx-feedback">
+    <div role="status" aria-live="polite"></div>
+    <details hidden><summary>Requête IA</summary><pre></pre></details>
+  </div>
+  {% endif %}
+  <details><summary>Changer de fiche ou de langue</summary>
+  {% endif %}
   <nav>
     {% for l in options %}<a href="{{ url_for('translations.index',lang=l.code,kind=kind,ident=ident) }}">{{ l.name }} · {{ states[l.state] }}</a>{% endfor %}
     {% if editable %}<a href="{{ url_for('jobs.index',lang=lang,kind=kind) }}">Traduire par lots →</a>{% endif %}
@@ -98,7 +130,7 @@
     {% for entry in queue %}<p><a href="{{ url_for('translations.index',lang=lang,kind=entry.kind,ident=entry.ident,status='pending') }}">{{ kinds[entry.kind] }} #{{ entry.ident }} · {{ entry.total }}</a></p>{% endfor %}
   </details>
   <nav>{% for t,label in kinds.items() %}<a href="{{ url_for('translations.index',lang=lang,kind=t) }}">{{ label }}</a>{% endfor %}</nav>
-  <h2>{{ kinds[kind] }} · {{ language.name }}</h2>
+  {% if not ident %}<h2>{{ kinds[kind] }} · {{ language.name }}</h2>{% endif %}
   {% if review_all %}
   <article>
     <form method="post">{{ hidden() }}
@@ -122,11 +154,14 @@
   {% endif %}
   {% if kind!='ui' %}
   <form><input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="lang" value="{{ lang }}">
-    <select name="ident">{% for id,label in choices %}<option value="{{ id }}" {% if ident==id %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    <select name="ident" required>{% if not ident %}<option value="">Choisir une fiche</option>{% endif %}{% for id,label in choices %}<option value="{{ id }}" {% if ident==id %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
     <button>Ouvrir la fiche</button>
   </form>
+  {% if ident %}</details>{% endif %}
   {% endif %}
   {% if total %}
+  <div id="tx-results">
+  {% if ident %}<details {% if status or q %}open{% endif %}><summary>Filtrer les sections</summary>{% endif %}
   <form>
     <input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="lang" value="{{ lang }}"><input type="hidden" name="ident" value="{{ ident }}">
     <select name="status"><option value="">Toutes les sections ({{ total }})</option>
@@ -135,13 +170,12 @@
     </select>
     <input type="search" name="q" value="{{ q }}" placeholder="Clé ou texte français"><button>Filtrer</button>
   </form>
-  {% if editable %}{{ ai_provider_picker() }}{% endif %}
-  {% if editable and kind!='ui' and (counts.missing or counts.stale) %}
-  <form method="post" class="tx-generate">{{ hidden() }}
-    <button name="action" value="generate_fiche">Traduire la fiche · sections manquantes ou périmées</button>
-  </form>
-  {% endif %}
+  {% if ident %}</details>{% elif editable %}{{ ai_provider_picker() }}{% endif %}
   {% for row in items %}
+  {% if ident %}
+  <details class="tx-section">
+    <summary><strong>{{ statuses[row.status] }}</strong> · {{ row.source|truncate(72,true) }}</summary>
+  {% endif %}
   <article>
     <small>{{ row.key }} · {{ statuses[row.status] }}</small>
     <div class="pair">
@@ -185,6 +219,7 @@
     </details>
     {% endif %}
   </article>
+  {% if ident %}</details>{% endif %}
   {% endfor %}
   {% set pending=items|selectattr('status','equalto','pending')|list %}
   {% if reviewer and pending %}
@@ -193,11 +228,16 @@
   </form>
   {% endif %}
   <nav>{% if page>1 %}<a href="{{ link(page-1) }}">← Précédent</a>{% endif %} {{ page }} {% if more %}<a href="{{ link(page+1) }}">Suivant →</a>{% endif %}</nav>
-  {% else %}<p>Aucune section à afficher.</p>{% endif %}
+  </div>
+  {% elif not ident %}<p>Aucune section à afficher.</p>{% endif %}
 </div>
+{% if not ident %}
 <script>
 document.querySelectorAll('.tx-generate').forEach(form => {
     form.addEventListener('formdata', event => window.ProjetCityAI.append(event.formData));
 });
 </script>
+{% elif editable and total %}
+<script src="{{ url_for('static', filename='js/translation_profile.js') }}" defer></script>
+{% endif %}
 {% endblock %}

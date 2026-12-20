@@ -110,6 +110,8 @@ def install(app):
                     ) pub WHERE action='approve'
                 """, target)
                 available = {"fr", *(row["lang"] for row in rows)}
+                if tx.can_edit("en"):
+                    context["english_sections"] = tx.sections("en", *target)
                 g.translation_unpublished = g.locale not in available
                 if not g.preview and not g.translation_unpublished:
                     context["published_locales"] = [l["code"] for l in tx.languages()
@@ -189,14 +191,17 @@ def update():
             count = importer(form["preview"])
             flash(f"{count} propositions importées. Aucune publication automatique.", "success")
             return redirect(url_for(".index", lang="en", kind="ui", status="pending"))
-        elif action == "generate":
-            tx.generate(lang, kind, ident, [form["key"]], form["provider"], form["model"])
-        elif action == "generate_fiche" and kind != "ui":
-            keys = [r["key"] for r in tx.sections(lang, kind, ident)
-                    if r["status"] in ("missing", "stale")]
-            if not keys:
-                raise ValueError("Aucune section à traduire.")
-            tx.generate(lang, kind, ident, keys, form["provider"], form["model"])
+        elif action == "generate" or (action == "generate_fiche" and kind != "ui"):
+            keys = [form["key"]] if action == "generate" else None
+            selected = tx.select_sections(lang, kind, ident, keys)
+            if form.get("phase") == "preview":
+                _, prompts = tx.translation_prompts(lang, kind, selected)
+                return {"prompts": [text for _, text in prompts], "digest": tx.prompt_digest(prompts)}
+            asynchronous = form.get("phase") == "send"
+            tx.generate_selected(lang, kind, ident, selected, form.get("provider", ""), form.get("model", ""),
+                                 preview=form["digest"] if asynchronous else None)
+            if asynchronous:
+                return {"count": len(selected)}
         elif action in ("edit", "reject", "approve", "withdraw", "restore"):
             key = form["key"]
             tx.record(lang, kind, ident, action, {key: form["version"]},
@@ -222,6 +227,8 @@ def update():
         flash("Modifications enregistrées.", "success")
     except (ValueError, PermissionError, TimeoutError) as exc:
         get_db().rollback()
+        if form.get("phase") in ("preview", "send"):
+            return {"error": str(exc)}, 400
         flash(str(exc), "error")
     return redirect(url_for(".index", lang=lang, kind=kind, ident=ident,
                             status=request.args.get("status"), q=request.args.get("q"),
@@ -275,7 +282,8 @@ def index():
     return render_template("web/translations.html", page_title="Langues et traductions", admin=admin,
         options=options, language=tx.language(lang), lang=lang, kind=kind, ident=ident, kinds=tx.KINDS,
         users=users, terms=tx.glossary(lang), choices=choices, queue=queue, items=visible,
-        counts=counts, total=len(items), status=status, q=query, page=page, more=len(filtered)>page*25,
+        counts=counts, total=len(items), sections=items, profile_name=dict(choices).get(ident),
+        status=status, q=query, page=page, more=len(filtered)>page*25,
         history=history, reviewer=tx.can_review(lang), editable=tx.can_edit(lang),
         starter=starter, starter_digest=digest, starter_action=starter_action, review_all=review_all,
         review_snapshot=_review_snapshot(lang, review_all))

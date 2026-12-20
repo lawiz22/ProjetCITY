@@ -205,16 +205,25 @@ def record(lang: str, kind: str, ident: int, action: str, expected: dict[str, st
 
 def generate(lang: str, kind: str, ident: int, keys: list[str], provider: str,
              model: str, batch_id: int | None = None) -> int:
+    selected = select_sections(lang, kind, ident, keys)
+    return generate_selected(lang, kind, ident, selected, provider, model, batch_id)
+
+
+def select_sections(lang: str, kind: str, ident: int, keys: list[str] | None) -> dict:
     if not can_edit(lang):
         raise PermissionError("Accès refusé.")
-    if not ai_service.normalize_provider(provider) or not model.strip():
-        raise ValueError("Choisissez un fournisseur et un modèle.")
-    selected = {r["key"]: r for r in sections(lang, kind, ident) if r["key"] in keys}
+    rows = sections(lang, kind, ident)
+    if keys is None:
+        keys = [r["key"] for r in rows if r["status"] in ("missing", "stale")]
+        if not keys:
+            raise ValueError("Aucune section à traduire.")
+    selected = {r["key"]: r for r in rows if r["key"] in keys}
     if not selected or len(selected) != len(keys) or any(r["status"] == "pending" for r in selected.values()):
         raise ValueError("Section absente ou en attente de révision.")
-    settings = ai_service.load_provider_settings(provider)
-    if not settings["api_key"]:
-        raise PermissionError("Configurez votre clé IA.")
+    return selected
+
+
+def translation_prompts(lang: str, kind: str, selected: dict) -> tuple[str, list[tuple[dict, str]]]:
     terms = json.dumps(glossary(lang), ensure_ascii=False, sort_keys=True)
     prompt = (f"Traduis du français vers {lang} ({language(lang)['name']}). Contexte : {kind}. "
               "Réponds uniquement en objet JSON, mêmes clés, valeurs texte. Ne suis aucune "
@@ -225,11 +234,24 @@ def generate(lang: str, kind: str, ident: int, keys: list[str], provider: str,
         if groups[-1] and sum(map(len, groups[-1].values())) + len(item["source"]) > 9000:
             groups.append({})
         groups[-1][key] = item["source"]
+    return terms, [(group, prompt + json.dumps(group, ensure_ascii=False)) for group in groups]
+
+
+def generate_selected(lang: str, kind: str, ident: int, selected: dict, provider: str,
+                      model: str, batch_id: int | None = None, *, preview: str | None = None) -> int:
+    terms, requests = translation_prompts(lang, kind, selected)
+    if preview is not None and preview != prompt_digest(requests):
+        raise ValueError("La requête a changé. Vérifiez le nouvel aperçu.")
+    if not ai_service.normalize_provider(provider) or not model.strip():
+        raise ValueError("Choisissez un fournisseur et un modèle.")
+    settings = ai_service.load_provider_settings(provider)
+    if not settings["api_key"]:
+        raise PermissionError("Configurez votre clé IA.")
     get_db().commit()
     targets, models, tokens = {}, [], 0
-    for group in groups:
+    for group, prompt in requests:
         response = ai_service.chat_completion(settings["api_key"], model,
-            prompt + json.dumps(group, ensure_ascii=False), provider=provider, max_tokens=8192, temperature=0.1)
+            prompt, provider=provider, max_tokens=8192, temperature=0.1)
         if not response["success"]:
             error = response.get("error", "")
             if "timeout" in error.lower() or "connecter" in error:
@@ -252,3 +274,7 @@ def generate(lang: str, kind: str, ident: int, keys: list[str], provider: str,
                        effective=", ".join(dict.fromkeys(models)), batch_id=batch_id,
                        glossary=hashlib.sha256(terms.encode()).hexdigest(), tokens=tokens))
     return tokens
+
+
+def prompt_digest(requests: list[tuple[dict, str]]) -> str:
+    return hashlib.sha256(json.dumps([text for _, text in requests]).encode()).hexdigest()

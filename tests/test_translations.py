@@ -155,6 +155,45 @@ def test_approve_all_ui_across_pages(translator, db_conn, monkeypatch):
     assert b"approve_all_ui" not in translator.get(url).data
 
 
+def test_country_translation_preview_and_send(translator, db_conn, monkeypatch):
+    from app.services import translations as tx
+    ident = db_conn.execute("""INSERT INTO dim_country(country_name,country_slug)
+        VALUES ('Canada','canada-preview') RETURNING country_id""").fetchone()["country_id"]
+    db_conn.commit()
+    texts = {"title": "Canada", "body": "Bonjour"}
+    calls = []
+
+    def simulate(key, model, prompt, **kwargs):
+        calls.append(prompt)
+        return {"success": True, "reply": '{"title":"Canada","body":"Hello"}'}
+
+    monkeypatch.setattr(tx, "sources", lambda *_: texts)
+    monkeypatch.setattr(tx.ai_service, "load_provider_settings", lambda *_: {"api_key": "mock"})
+    monkeypatch.setattr(tx.ai_service, "chat_completion", simulate)
+    url = f"/translations/?kind=country&ident={ident}&lang=en"
+    try:
+        html = translator.get(url).get_data(as_text=True)
+        assert "Canada · English" in html and "Aucune traduction anglaise" in html
+        assert html.count('<details class="tx-section">') == 2
+        with translator.session_transaction() as session:
+            form = dict(csrf=session["translation_token"], lang="en", kind="country", ident=ident,
+                        action="generate_fiche", provider="openrouter", model="simulation")
+        preview = translator.post(url, data=dict(form, phase="preview")).get_json()
+        assert "Bonjour" in preview["prompts"][0] and not calls
+        form.update(phase="send", digest=preview["digest"])
+        texts["body"] = "Autre texte"
+        assert translator.post(url, data=form).status_code == 400 and not calls
+        texts["body"] = "Bonjour"
+        assert translator.post(url, data=form).get_json() == {"count": 2}
+        assert calls == preview["prompts"]
+        html = translator.get(url).get_data(as_text=True)
+        assert "Aucune traduction validée" in html and "Hello" in html
+        assert translator.post(url, data=form).status_code == 400 and len(calls) == 1
+    finally:
+        db_conn.execute("DELETE FROM dim_country WHERE country_id=%s", (ident,))
+        db_conn.commit()
+
+
 def test_translation_publication(app, translator, monkeypatch):
     from app.services import translations as tx
     texts = {"title": "Bonjour 2020"}
