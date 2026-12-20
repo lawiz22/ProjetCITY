@@ -62,6 +62,11 @@ CREATE TABLE IF NOT EXISTS app_user (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS user_avatar (
+    user_id BIGINT PRIMARY KEY REFERENCES app_user(user_id) ON DELETE CASCADE,
+    image BYTEA NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS audit_log (
     log_id BIGSERIAL PRIMARY KEY,
     user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL,

@@ -77,6 +77,20 @@ python scripts\migrate_sqlite_to_postgres.py --pg-dsn "$env:PROJETCITY_DATABASE_
 
 ---
 
+## Tableau de bord — Mes contributions
+
+Une fois connecté, ouvrir l’encadré du compte pour voir les totaux par catégorie,
+tous pays confondus. Une action correspond à une entrée du journal de contenu,
+même quand elle porte sur plusieurs sections. Les ajouts sont inclus dans les actions :
+créations et imports (hors raffinements identifiés), et non fiches uniques.
+Les traductions en attente comptent uniquement les dernières propositions du compte
+par langue, fiche et section, sans inclure les propositions remplacées ou révisées.
+
+Dans **Options → Photo de profil**, chaque compte peut ajouter, remplacer ou
+retirer sa propre photo (JPG, PNG ou WebP, 5 Mo et 25 mégapixels maximum).
+Seule la miniature carrée de 192 × 192 px est conservée en base. Les options
+générales restent réservées aux administrateurs et collaborateurs.
+
 ## AI Lab — villes, régions et pays
 
 Avec OpenRouter, AI Lab demande un effort de raisonnement réduit. Les plafonds de

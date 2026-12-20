@@ -34,6 +34,44 @@ def log_action(
         pass
 
 
+def contribution_stats(user_id: int) -> list[dict[str, Any]]:
+    """Count content operations and outstanding proposals for one account."""
+    from .translations import KINDS, PROPOSALS
+
+    categories = ["country", "region", "city", "annotation",
+                  *(kind for kind in KINDS if kind not in ("country", "region", "city"))]
+    rows = {kind: dict(kind=kind, actions=0, additions=0, pending=0) for kind in categories}
+    db = get_db()
+    # Gallery deletions use the photo table name; older imports use table aliases.
+    aliases = {"fiche": "city", "ref_city": "city", "dim_region": "region"}
+    for record in db.execute("""
+        SELECT entity_type, count(*) AS actions,
+               count(*) FILTER (WHERE action='create'
+                   OR (action='import' AND coalesce(entity_label,'') !~* '^[^ ]+ raffinée? sauvegardé')
+                   OR (action='regen' AND entity_type='region'
+                       AND starts_with(entity_label, 'Création IA depuis pays '))) AS additions
+        FROM audit_log WHERE user_id=? GROUP BY entity_type
+    """, (user_id,)):
+        entity = record["entity_type"] or ""
+        kind = aliases.get(entity, entity.removeprefix("dim_").removesuffix("_photo"))
+        if kind in rows:
+            rows[kind]["actions"] += record["actions"]
+            rows[kind]["additions"] += record["additions"]
+
+    # A later decision or replacement by any contributor supersedes my proposal.
+    for record in db.execute("""
+        SELECT r.kind, count(*) AS pending FROM translation_revision r
+        WHERE r.actor_id=? AND r.action=ANY(?) AND NOT EXISTS (
+            SELECT 1 FROM translation_revision newer
+            WHERE (newer.lang,newer.kind,newer.ident,newer.section) =
+                  (r.lang,r.kind,r.ident,r.section) AND newer.id > r.id
+        ) GROUP BY r.kind
+    """, (user_id, list(PROPOSALS))):
+        if record["kind"] in rows:
+            rows[record["kind"]]["pending"] = record["pending"]
+    return list(rows.values())
+
+
 def get_audit_logs(
     limit: int = 100,
     offset: int = 0,

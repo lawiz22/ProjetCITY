@@ -61,7 +61,8 @@ def authenticate(login: str, password: str) -> dict[str, Any] | None:
 
 def get_user_by_id(user_id: int) -> dict[str, Any] | None:
     db = get_db()
-    cur = db.execute("SELECT * FROM app_user WHERE user_id = ?", (user_id,))
+    cur = db.execute("""SELECT u.*, EXISTS (SELECT FROM user_avatar a WHERE a.user_id=u.user_id) AS has_avatar
+                        FROM app_user u WHERE u.user_id = ?""", (user_id,))
     row = cur.fetchone()
     return _row_to_dict(row) if row else None
 

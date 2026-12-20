@@ -607,6 +607,73 @@ button {
     width: 100%;
     height: auto;
 }
+.dashboard-hero:has(.my-activity) {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 14px;
+}
+.account-avatar { border-radius: 50%; object-fit: cover; }
+.profile-photo-form { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.profile-photo-form label { display: grid; gap: 6px; min-width: 0; color: var(--muted); }
+.profile-photo-form input { min-width: 0; max-width: 100%; }
+.profile-photo-form button { width: auto; }
+.my-activity {
+    flex: 1 1 375px;
+    min-width: 0;
+    max-width: 560px;
+    margin-inline: auto;
+    background: var(--panel-strong);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    font-size: .9rem;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+.my-activity summary {
+    cursor: pointer;
+    padding: 10px 14px;
+    color: var(--ink);
+}
+.activity-user, .activity-totals {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+}
+.activity-user {
+    display: inline-flex;
+    width: calc(100% - 24px);
+}
+.activity-user bdi { font-weight: 700; font-size: 1rem; }
+.activity-user small {
+    background: #11596a;
+    color: white;
+    border-radius: 20px;
+    padding: 1px 9px;
+}
+.activity-user > span { margin-inline-start: auto; color: var(--muted); }
+.activity-totals { margin-top: 6px; justify-content: space-between; }
+.activity-totals b { margin-inline-start: 3px; font-size: 1rem; }
+.my-activity table {
+    width: 100%;
+    min-width: 0;
+    border-collapse: collapse;
+    font-size: .85rem;
+}
+.my-activity :is(th,td) {
+    text-align: end;
+    padding: 5px 8px;
+    border-top: 1px solid var(--line);
+    white-space: normal;
+}
+.my-activity th:first-child { text-align: start; }
+.my-activity p { margin: 8px 14px 12px; font-size: .82rem; color: var(--muted); }
+@media (max-width: 1400px) {
+    .my-activity { order: 1; flex-basis: 100%; max-width: none; width: 100%; }
+}
+@media (max-width: 720px) {
+    .my-activity { flex: none; }
+}
 .dashboard-summary {
     display: flex;
     gap: 16px;

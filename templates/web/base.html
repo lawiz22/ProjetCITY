@@ -59,6 +59,8 @@
                     {% endif %}
                     {% if current_user and current_user.role in ('admin', 'collaborateur') %}
                     <a href="{{ url_for('web.ai_lab') }}">AI Lab</a>
+                    {% endif %}
+                    {% if current_user %}
                     <a href="{{ url_for('web.options') }}">Options</a>
                     {% endif %}
                     {% if current_user and current_user.role == 'admin' %}

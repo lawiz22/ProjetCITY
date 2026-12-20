@@ -38,7 +38,7 @@ from .services.city_import import (
 )
 from .services.pdf_reports import build_city_pdf, build_dashboard_pdf
 from .services.auth import admin_required, collaborator_required, editor_required, login_required
-from .services.audit import log_action
+from .services.audit import contribution_stats, log_action
 
 web = Blueprint("web", __name__)
 
@@ -409,6 +409,7 @@ def dashboard() -> str:
     return render_template(
         "web/dashboard.html",
         page_title="Dashboard",
+        contributions=contribution_stats(g.user["user_id"]) if g.get("user") else None,
         filters=filters,
         filter_options=filter_options,
         country_options=selected_options,
@@ -5338,11 +5339,68 @@ def reference_population() -> str:
 #  Options
 # ------------------------------------------------------------------
 
+@web.route("/options/photo", methods=["GET", "POST"])
+@login_required
+def profile_photo() -> Response:
+    import secrets
+    from io import BytesIO
+    from flask import abort
+    from PIL import Image, ImageOps
+    from .db import get_db
+
+    uid = g.user["user_id"]
+    db = get_db()
+    if request.method != "POST":
+        row = db.execute("SELECT image FROM user_avatar WHERE user_id=?", (uid,)).fetchone()
+        if not row:
+            abort(404)
+        return Response(bytes(row["image"]), mimetype="image/png",
+                        headers={"Cache-Control": "private, no-store"})
+
+    token = session.get("photo_token")
+    if not token or not secrets.compare_digest(token.encode(), request.form.get("csrf", "").encode()):
+        abort(403)
+    destination = url_for("web.options", _anchor="profile-photo")
+    if request.form.get("action") == "remove":
+        db.execute("DELETE FROM user_avatar WHERE user_id=?", (uid,))
+    else:
+        upload = request.files.get("photo")
+        limit = 5 * 1024 * 1024
+        raw = upload.read(limit + 1) if upload else b""
+        if len(raw) > limit:
+            flash("La photo dépasse la limite de 5 Mo.", "error")
+            return redirect(destination)
+        try:
+            with Image.open(BytesIO(raw), formats=["JPEG", "PNG", "WEBP"]) as image:
+                if image.width * image.height > 25_000_000:
+                    flash("Photo trop grande : maximum 25 mégapixels.", "error")
+                    return redirect(destination)
+                image.draft("RGB", (512, 512))
+                square = ImageOps.fit(ImageOps.exif_transpose(image).convert("RGBA"),
+                                      (192, 192), method=Image.Resampling.LANCZOS)
+        except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+            flash("Photo illisible. Choisissez une image JPG, PNG ou WebP.", "error")
+            return redirect(destination)
+        square.info.clear()
+        output = BytesIO()
+        square.save(output, format="PNG")
+        db.execute("""INSERT INTO user_avatar(user_id,image) VALUES (?,?)
+                      ON CONFLICT (user_id) DO UPDATE SET image=excluded.image""", (uid, output.getvalue()))
+    db.commit()
+    flash("Photo de profil mise à jour.", "success")
+    return redirect(destination)
+
+
 @web.route("/options", methods=["GET"])
-@collaborator_required
+@login_required
 def options() -> str:
+    import secrets
     from .services.ai_service import PROVIDERS, get_default_provider, load_provider_settings
     from .services.app_state import load_json_setting
+
+    session.setdefault("photo_token", secrets.token_urlsafe(32))
+    if g.user["role"] not in ("admin", "collaborateur"):
+        return render_template("web/options.html", page_title="Options")
 
     provider_settings = {pid: load_provider_settings(pid) for pid in PROVIDERS}
     countries = _dashboard_country_options()

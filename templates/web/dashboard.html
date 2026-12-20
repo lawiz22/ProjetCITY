@@ -6,6 +6,47 @@
         <img src="{{ url_for('static', filename='images/brand-deco.webp') }}"
              width="780" height="222" alt="Central City Scrutinizer">
     </h1>
+    {% if contributions %}
+    {% set roles = {'admin': tr('activity.admin','Administrateur'), 'editeur': tr('activity.editor','Éditeur'),
+                    'collaborateur': tr('activity.contributor','Collaborateur'), 'lecteur': tr('activity.reader','Lecteur')} %}
+    {% set categories = {'country': tr('kind.country','Pays'), 'region': tr('kind.region','Régions'),
+                         'city': tr('kind.city','Villes'), 'annotation': tr('activity.notes','Annotations'),
+                         'event': tr('kind.event','Événements'), 'person': tr('kind.person','Personnalités'),
+                         'monument': tr('kind.monument','Monuments'), 'legend': tr('kind.legend','Légendes'),
+                         'ui': tr('kind.ui','Interface et PDF')} %}
+    {% set actions = tr('activity.actions','Actions') %}
+    {% set additions = tr('activity.additions','Ajouts') %}
+    {% set pending = tr('activity.pending','Traductions en attente') %}
+    <details class="my-activity">
+        <summary>
+            <span class="activity-user">
+                {% if current_user.has_avatar %}
+                <img class="account-avatar" width="32" height="32" src="{{ url_for('web.profile_photo') }}" alt="">
+                {% endif %}
+                <bdi>{{ current_user.display_name or current_user.username }}</bdi>
+                <small>{{ roles[current_user.role] }}</small>
+                <span>{{ tr('activity.mine','Mes contributions') }}</span>
+            </span>
+            <span class="activity-totals">
+                <span>{{ actions }} <b>{{ contributions|sum(attribute='actions') }}</b></span>
+                <span>{{ additions }} <b>{{ contributions|sum(attribute='additions') }}</b></span>
+                <span>{{ pending }} <b>{{ contributions|sum(attribute='pending') }}</b></span>
+            </span>
+        </summary>
+        <table>
+            <thead><tr><th scope="col">{{ tr('activity.category','Catégorie') }}</th>
+                <th scope="col">{{ actions }}</th><th scope="col">{{ additions }}</th><th scope="col">{{ pending }}</th>
+            </tr></thead>
+            <tbody>
+            {% for row in contributions %}
+                <tr data-kind="{{ row.kind }}"><th scope="row">{{ categories[row.kind] }}</th>
+                    <td>{{ row.actions }}</td><td>{{ row.additions }}</td><td>{{ row.pending }}</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        <p>{{ tr('activity.help','Les actions incluent les créations et les imports. Les traductions en attente sont mes propositions non révisées, par section et par langue.') }}</p>
+    </details>
+    {% endif %}
     <div class="dashboard-summary">
         <div class="dashboard-summary-box">
             <small>Année la plus récente</small>

@@ -256,6 +256,12 @@ def run_migrations(config: Mapping[str, Any]) -> None:
             )
         """)
         cur.execute("""
+            CREATE TABLE IF NOT EXISTS user_avatar (
+                user_id BIGINT PRIMARY KEY REFERENCES app_user(user_id) ON DELETE CASCADE,
+                image BYTEA NOT NULL
+            )
+        """)
+        cur.execute("""
             CREATE TABLE IF NOT EXISTS audit_log (
                 log_id BIGSERIAL PRIMARY KEY,
                 user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL,

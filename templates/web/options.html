@@ -1,6 +1,23 @@
 {% extends 'web/base.html' %}
 
 {% block content %}
+<section class="panel" id="profile-photo">
+    <h2>{{ tr('avatar.title','Photo de profil') }}</h2>
+    <form class="profile-photo-form" action="{{ url_for('web.profile_photo') }}" method="post" enctype="multipart/form-data">
+        <input type="hidden" name="csrf" value="{{ session.photo_token }}">
+        {% if current_user.has_avatar %}
+        <img class="account-avatar" width="64" height="64" src="{{ url_for('web.profile_photo') }}" alt="{{ current_user.username }}">
+        {% endif %}
+        <label>{{ tr('avatar.hint','JPG, PNG ou WebP · 5 Mo maximum · recadrage carré automatique') }}
+            <input name="photo" type="file" accept="image/jpeg,image/png,image/webp" required>
+        </label>
+        <button class="secondary-button" type="submit">{{ tr('avatar.save','Enregistrer la photo') }}</button>
+        {% if current_user.has_avatar %}
+        <button class="secondary-button" type="submit" name="action" value="remove" formnovalidate>{{ tr('avatar.remove','Retirer ma photo') }}</button>
+        {% endif %}
+    </form>
+</section>
+{% if current_user.role in ('admin', 'collaborateur') %}
 <!-- Token counters -->
 <div class="token-bar">
     {% for pid, info in providers.items() %}
@@ -239,4 +256,5 @@
     });
 })();
 </script>
+{% endif %}
 {% endblock %}

@@ -3,6 +3,81 @@ from __future__ import annotations
 
 
 class TestDashboard:
+    def test_personal_photo_options(self, client, db_conn):
+        from io import BytesIO
+        from PIL import Image
+
+        accounts = db_conn.execute("""INSERT INTO app_user(username,email,password_hash,role,is_approved)
+            VALUES ('photo-reader','reader@example.invalid','unused','lecteur',true),
+                   ('photo-admin','admin@example.invalid','unused','admin',true) RETURNING user_id""").fetchall()
+        db_conn.commit()
+        me, other = [r["user_id"] for r in accounts]
+        try:
+            with client.session_transaction() as session:
+                session["user_id"] = me
+            options = client.get("/options")
+            assert b'profile-photo-form' in options.data and b'id="options-form"' not in options.data
+            with client.session_transaction() as session:
+                token = session["photo_token"]
+            url = "/options/photo"
+            assert client.post(url, data={"action": "remove"}).status_code == 403
+            for fmt in ("JPEG", "PNG", "WEBP"):
+                picture = BytesIO()
+                Image.new("RGB", (320, 210), "teal").save(picture, format=fmt)
+                picture.seek(0)
+                assert client.post(url, data=dict(csrf=token, photo=(picture, "test."+fmt))).status_code == 302
+                saved = client.get(url)
+                assert saved.mimetype == "image/png" and Image.open(BytesIO(saved.data)).size == (192, 192)
+            assert b'class="account-avatar"' in client.get("/").data
+            for raw in (b"bad", b"x" * (5 * 1024 * 1024 + 1)):
+                client.post(url, data=dict(csrf=token, photo=(BytesIO(raw), "bad.jpg")))
+                assert client.get(url).data == saved.data
+            with client.session_transaction() as session:
+                session["user_id"] = other
+            assert client.get(url).status_code == 404
+            assert b'id="options-form"' in client.get("/options").data
+            with client.session_transaction() as session:
+                session["user_id"] = me
+            client.post(url, data=dict(csrf=token, action="remove"))
+            assert client.get(url).status_code == 404
+        finally:
+            db_conn.execute("DELETE FROM app_user WHERE user_id IN (%s,%s)", (me, other))
+            db_conn.commit()
+
+    def test_personal_contributions(self, client, db_conn):
+        import re
+
+        assert b'class="my-activity"' not in client.get("/").data
+        users = db_conn.execute("""INSERT INTO app_user(username,email,password_hash,role,is_approved)
+            VALUES ('author','author@example.invalid','unused','editeur',true),
+                   ('reviewer','reviewer@example.invalid','unused','admin',true) RETURNING user_id""").fetchall()
+        me, other = [row["user_id"] for row in users]
+        try:
+            db_conn.execute("""INSERT INTO audit_log(user_id,action,entity_type,entity_label) VALUES
+                (%s,'import','city','Ville'),(%s,'import','city','Ville raffinée sauvegardée'),
+                (%s,'login','user','author'),(%s,'create','annotation','Note'),(%s,'import','city','Autre')""",
+                (me, me, me, me, other))
+            for uid, section, action in [(me,'a','ai'), (me,'a','edit'), (me,'b','edit'),
+                                         (other,'b','approve'), (me,'c','ai'), (other,'c','edit')]:
+                db_conn.execute("""INSERT INTO translation_revision
+                    (actor_id,actor,lang,kind,ident,section,source,target,action)
+                    VALUES (%s,'test','en','city',1,%s,'Test','Test',%s)""", (uid, section, action))
+            db_conn.commit()
+            with client.session_transaction() as session:
+                session["user_id"] = me
+            html = client.get("/").get_data(as_text=True)
+            panel = html.split('<details class="my-activity">')[1].split('</details>')[0]
+            assert "author" in panel and "Éditeur" in panel
+            assert re.findall(r"<b>(\d+)</b>", panel) == ["3", "2", "1"]
+            row = panel.split('data-kind="city"')[1].split("</tr>")[0]
+            assert re.findall(r"<td>(\d+)</td>", row) == ["2", "1", "1"]
+        finally:
+            db_conn.rollback()
+            db_conn.execute("DELETE FROM translation_revision WHERE actor_id IN (%s,%s)", (me, other))
+            db_conn.execute("DELETE FROM audit_log WHERE user_id IN (%s,%s)", (me, other))
+            db_conn.execute("DELETE FROM app_user WHERE user_id IN (%s,%s)", (me, other))
+            db_conn.commit()
+
     def test_dashboard_loads(self, client):
         resp = client.get("/")
         assert resp.status_code == 200

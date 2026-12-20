@@ -1,6 +1,14 @@
 """Offline English suggestions for administration, settings and tools."""
 
 LABELS = {
+    "Photo de profil": "Profile picture", "Retirer ma photo": "Remove my picture",
+    "Enregistrer la photo": "Save picture",
+    "JPG, PNG ou WebP · 5 Mo maximum · recadrage carré automatique":
+        "JPG, PNG or WebP · 5 MB maximum · automatically cropped to a square",
+    "Mes contributions": "My contributions", "Ajouts": "Additions", "Catégorie": "Category",
+    "Administrateur": "Administrator", "Traductions en attente": "Pending translations",
+    "Les actions incluent les créations et les imports. Les traductions en attente sont mes propositions non révisées, par section et par langue.":
+        "Actions include creations and imports. Pending translations are my unreviewed proposals, by section and language.",
     "Coller mes résultats sans appel IA": "Paste my results without an AI request",
     "Vérifiez CITY_NAME et indiquez une population par année.": "Check CITY_NAME and enter one population per year.",
     "La nouvelle langue reste en préparation. Aucun appel IA automatique.":
