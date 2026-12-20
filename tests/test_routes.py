@@ -535,7 +535,7 @@ class TestCityPdf:
 
 
 class TestAiProviders:
-    def test_openrouter_city_history_in_lab_and_regeneration(self, client, db_conn, monkeypatch):
+    def test_openrouter_city_steps_in_lab_and_regeneration(self, client, db_conn, monkeypatch):
         from unittest.mock import Mock
         from app.services import ai_service
 
@@ -557,12 +557,17 @@ class TestAiProviders:
                                            prompt_text="Histoire de {CITY_INPUT}", max_tokens=4000)),
                 ("/ai-lab/regen-step", dict(entity_type="city", slug="montreal")),
             ):
-                post.reset_mock()
-                result = client.post(path, data=dict(fields, provider="openrouter", model="mock", step=2))
-                assert result.json["success"] is False and "8000" in result.json["error"]
-                post.assert_called_once()
-                payload = post.call_args.kwargs["json"]
-                assert payload["max_tokens"] == 8000 and payload["reasoning"]["effort"] == "low"
+                steps = (1, 2, 3) if "entity_type" in fields else (None,)
+                for step in steps:
+                    post.reset_mock()
+                    data = dict(fields, provider="openrouter", model="mock")
+                    if step is not None:
+                        data["step"] = step
+                    result = client.post(path, data=data)
+                    assert result.json["success"] is False and "8000" in result.json["error"]
+                    post.assert_called_once()
+                    payload = post.call_args.kwargs["json"]
+                    assert payload["max_tokens"] == 8000 and payload["reasoning"]["effort"] == "low"
         finally:
             db_conn.execute("DELETE FROM app_user WHERE user_id=%s", (uid,))
             db_conn.commit()

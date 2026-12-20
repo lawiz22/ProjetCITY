@@ -10,7 +10,7 @@ Règles :
 7. Population : inclure 2000, 2010, 2020 et estimation récente + aire métropolitaine
 8. Quartiers : 5 à 8 quartiers notables avec caractéristiques
 9. Comparaison avec d'autres villes de la même province/état
-10. max_tokens sera élevé — sois exhaustif
+10. Limite la fiche à 1 600 mots, tableaux compris. Garde toutes les sections, avec des phrases courtes et sans répétitions.
 
 FORMAT EXACT À SUIVRE :
 
