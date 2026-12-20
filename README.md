@@ -91,6 +91,11 @@ n'est lancée au démarrage ni pendant la consultation.
 1. Dans **Langues et traductions** (`/translations/`), un administrateur peut
    créer une langue, choisir le sens de lecture, attribuer les réviseurs et
    saisir le glossaire. Les éditeurs et collaborateurs peuvent proposer des textes.
+   Pour tester l’espagnol : **Ajouter une langue → Español (es) → Créer la langue**.
+   Le raccourci préremplit les champs ; la création ouvre le catalogue en préparation.
+   Déplier **Traduire par lots → Interface et PDF**, choisir un seul groupe
+   (20 clés maximum) et prévisualiser sans appel IA. **Consulter et traduire**
+   regroupe les sections par page, avec **Tout déplier** et **Tout replier**.
 2. Pour l’anglais, un administrateur peut ouvrir **Interface et PDF → Première
    passe anglaise**, vérifier l’aperçu puis **Importer les propositions anglaises**.
    Ce catalogue local ne coûte aucun jeton et ne touche qu’aux clés sans historique.

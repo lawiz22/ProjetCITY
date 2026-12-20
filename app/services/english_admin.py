@@ -1,6 +1,11 @@
 """Offline English suggestions for administration, settings and tools."""
 
 LABELS = {
+    "La nouvelle langue reste en préparation. Aucun appel IA automatique.":
+        "The new language stays in draft. No AI requests are sent automatically.",
+    "Sens de lecture": "Reading direction", "Créer la langue": "Create language",
+    "Choisir le contenu": "Choose content", "Consulter et traduire": "Browse and translate",
+    "Traduire par lots": "Translate in batches", "Filtres et priorité": "Filters and priority",
     "Tout déplier": "Expand all", "Tout replier": "Collapse all", "Tout valider": "Approve all",
     "Valider": "Approve", "Reprendre avec l’IA": "Retry with AI",
     "Toute la fiche, même les sections masquées par les filtres.": "Entire profile, including filtered-out sections.",

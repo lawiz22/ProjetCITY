@@ -193,6 +193,8 @@ def update():
     try:
         if action in ("create", "state", "reviewer", "term"):
             lang = _configure(lang, action)
+            if action == "create":
+                return redirect(url_for(".index", lang=lang, kind="ui"))
         elif not tx.can_edit(lang):
             abort(403)
         elif action in english_starter.PASSES:

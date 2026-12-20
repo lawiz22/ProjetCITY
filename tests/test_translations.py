@@ -385,9 +385,15 @@ def test_third_language_activation(translator, db_conn, app, monkeypatch):
         result = translator.post("/translations/", data=dict(
             csrf="test", action=action, lang="es", kind="ui", ident=0, **data))
         assert result.status_code == 302
+        return result.location
 
-    submit("create", code="es", name="Español", direction="ltr")
+    assert b'id="tx-spanish"' in translator.get("/translations/").data
+    location = submit("create", code="es", name="Español", direction="ltr")
     try:
+        assert "lang=es" in location and "kind=ui" in location
+        center = translator.get(location).get_data(as_text=True)
+        assert 'id="tx-spanish"' not in center and "Español · Préparation" in center
+        assert "/translation-jobs?lang=es&amp;kind=ui" in center
         submit("state", state="active")
         guest = app.test_client()
         assert guest.get("/es/login").status_code == 302

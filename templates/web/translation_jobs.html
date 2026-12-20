@@ -6,11 +6,11 @@
 {% block content %}
 <div id="jobs" data-csrf="{{ translation_csrf() }}" data-preview="{{ url_for('jobs.preview') }}">
     <nav><a href="{{ url_for('translations.index', lang=job.lang if job else request.args.get('lang')) }}">Centre de traduction</a>
-        · <a href="{{ url_for('jobs.index') }}">Nouveau lot</a></nav>
+        · <a href="{{ url_for('jobs.index',lang=job.lang if job else request.args.get('lang'),kind=job.kind if job else request.args.get('kind')) }}">Nouveau lot</a></nav>
     <p role="alert" id="job-message"></p>
     <section class="card" style="padding:1rem;overflow-wrap:anywhere">
     {% if not job %}
-        <h2>Préparer un lot</h2>
+        <details open><summary>Préparer un lot</summary>
         <form id="job-preview" method="post" action="{{ url_for('jobs.preview') }}">
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:1rem">
                 <label>Langue
@@ -27,6 +27,10 @@
                     {% endfor %}
                     </select>
                 </label>
+                <label>Fiches ou groupes <input class="opt-input" type="number" name="limit" value="25" min="1" max="100" required></label>
+            </div>
+            <details style="margin:1rem 0"><summary>Filtres et priorité</summary>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:1rem">
                 <label>Pays (séparateur : ;) <input class="opt-input" name="country" placeholder="Canada ; France"></label>
                 <label>Région <input class="opt-input" name="region" placeholder="Nom français, ex. Québec"></label>
                 <label>Sections <input class="opt-input" name="keys" placeholder="Clés séparées par des virgules"></label>
@@ -41,12 +45,13 @@
                         <option value="volume">Plus longs textes</option>
                     </select>
                 </label>
-                <label>Fiches ou groupes <input class="opt-input" type="number" name="limit" value="25" min="1" max="100" required></label>
             </div>
+            </details>
             <p>Sans filtre, toutes les sections admissibles sont incluses. L’interface est découpée par groupes de 20 clés.</p>
             {{ ai_provider_picker() }}
             <p><button type="submit">Prévisualiser sans appel IA</button></p>
         </form>
+        </details>
     {% else %}
         {% set cfg = job.settings %}
         {% set states = job.entries|map(attribute="state")|list %}
@@ -90,11 +95,12 @@
         </div>
     {% endif %}
     </section>
-    <h2>Mes lots récents</h2>
+    <details><summary>Mes lots récents</summary>
     <ul>{% for row in recent %}
         <li><a href="{{ url_for('jobs.index', job=row.id) }}">Nº {{ row.id }} · {{ languages[row.lang] }} · {{ kinds[row.kind] }}
             · {{ labels[row.state] }} · {{ row.created_at.strftime('%d/%m/%Y %H:%M') }}</a></li>
     {% else %}<li>Aucun lot.</li>{% endfor %}</ul>
+    </details>
 </div>
 {% endblock %}
 {% block scripts_extra %}
