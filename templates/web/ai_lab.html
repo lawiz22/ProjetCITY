@@ -1866,6 +1866,13 @@
     }
 
     /* ---- Generic step runner (returns a Promise) ---- */
+    function appendLabOptions(fd, kind, limit) {
+        ProjetCityAI.append(fd);
+        var maxTokens = fd.get('provider') === 'openrouter' ? Math.max(4000, limit) : limit;
+        fd.append('max_tokens', String(maxTokens));
+        fd.append('lab_step', kind);
+    }
+
     function readLabResult(data, stripFences) {
         if (data.tokens_total !== undefined) tokenEl.textContent = data.tokens_total;
         var text = typeof data.reply === 'string' ? data.reply.trim() : '';
@@ -1895,10 +1902,8 @@
 
         var fd = new FormData();
         fd.append('city_input', city);
-        ProjetCityAI.append(fd);
         fd.append('prompt_text', promptEl.value);
-        fd.append('max_tokens', String(opts.maxTokens || 2000));
-        fd.append('lab_step', 'city');
+        appendLabOptions(fd, 'city', opts.maxTokens);
 
         return fetch(generateUrl, { method: 'POST', body: fd })
             .then(function(r) { return r.json(); })
@@ -2438,10 +2443,8 @@
         resEl.value = 'Interrogation de ' + modelSelect.value + '…';
         var fd = new FormData();
         fd.append('city_input', name);
-        ProjetCityAI.append(fd);
         fd.append('prompt_text', document.getElementById(o.prompt).value);
-        fd.append('max_tokens', o.tokens);
-        fd.append('lab_step', 'country');
+        appendLabOptions(fd, 'country', o.tokens);
         return fetch(generateUrl, { method: 'POST', body: fd })
             .then(function(r) { return r.json(); })
             .then(function(data) {
