@@ -432,6 +432,72 @@ class TestCityDirectory:
 
 
 class TestPhotoSearch:
+    def test_monument_rejects_unrelated_or_ambiguous_images(self, monkeypatch):
+        from app.services import photo_search
+
+        page = dict(title="Blessed Trinity Roman Catholic Church Buildings",
+                    extract="Church in Buffalo", coordinates=[dict(lat=42.9325, lon=-78.834)],
+                    original=dict(source="https://upload.wikimedia.org/wikipedia/commons/d/dc/Blessed_Trinity_Church.jpg"))
+        pages = {"1": page}
+        monkeypatch.setattr(photo_search, "_get", lambda *a, **kw: {"query": {"pages": pages}})
+        find = photo_search.monument_image
+        assert find("Blessed Trinity Church", "Buffalo", 42.9325, -78.834)
+        assert not find("Blessed Trinity Church", "Buffalo", 42.95, -78.834)
+        assert not find("Blessed Trinity Church", "Chicago", None, None)
+        assert not find("Blessed Trinity Church", "", None, None)
+        pages["2"] = dict(page, title="Blessed Trinity Church")
+        assert not find("Blessed Trinity Church", "Buffalo", None, None)
+        del pages["2"]
+        page["original"]["source"] = "https://upload.wikimedia.org/wikipedia/commons/a/ab/Soldiers.jpg"
+        assert not find("Blessed Trinity Church", "Buffalo", None, None)
+
+    def test_monument_import_preserves_photo_and_skips_generic(self, client, db_conn, monkeypatch, tmp_path):
+        from io import BytesIO
+        from unittest.mock import Mock
+        from PIL import Image
+        from app.services import city_photos, monument_service, photo_search
+
+        uid = db_conn.execute("""INSERT INTO app_user(username,email,password_hash,role,is_approved)
+            VALUES('photo-test','monument@example.invalid','unused','editeur',true)
+            RETURNING user_id""").fetchone()["user_id"]
+        db_conn.commit()
+        with client.session_transaction() as session:
+            session["user_id"] = uid
+        monkeypatch.setattr(monument_service, "MONUMENT_PHOTO_DIR", tmp_path)
+        find = Mock(return_value=None)
+        monkeypatch.setattr(photo_search, "monument_image", find)
+        photo = BytesIO()
+        Image.new("RGB", (640, 480), "teal").save(photo, format="JPEG")
+        download = Mock(side_effect=[(b"bad", ".jpg"), (photo.getvalue(), ".jpg")])
+        monkeypatch.setattr(city_photos, "download_web_image", download)
+        text = """MONUMENT_NAME = "Blessed Trinity Church"
+LATITUDE = 42.9325
+LONGITUDE = -78.834
+=== LIEUX ===
+Buffalo, New York, États-Unis, primary"""
+
+        def submit():
+            return client.post("/monuments/import", data={"monument_text": text}).get_json()
+
+        try:
+            assert submit()["photo_status"] == "unmatched"
+            find.assert_called_once_with("Blessed Trinity Church", "Buffalo", 42.9325, -78.834)
+            download.assert_not_called()
+            find.return_value = dict(url="original", thumb="thumb", source_page="source", title="Church")
+            result = submit()
+            assert result["photo_status"] == "imported"
+            assert submit()["photo_status"] == "existing"
+            assert find.call_count == 2
+            rows = db_conn.execute("SELECT filename FROM dim_monument_photo WHERE monument_id=%s",
+                                   (result["monument_id"],)).fetchall()
+            assert len(rows) == 1
+            assert (tmp_path / result["monument_slug"] / rows[0]["filename"]).read_bytes() == photo.getvalue()
+        finally:
+            db_conn.execute("DELETE FROM dim_monument WHERE created_by_user_id=%s", (uid,))
+            db_conn.execute("DELETE FROM audit_log WHERE user_id=%s", (uid,))
+            db_conn.execute("DELETE FROM app_user WHERE user_id=%s", (uid,))
+            db_conn.commit()
+
     def test_annotation_keeps_place_when_relaxing_year(self, monkeypatch):
         from app.services import photo_search
 

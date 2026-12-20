@@ -9350,9 +9350,9 @@ def monument_import() -> Response:
     log_action("import", "monument", data["monument_slug"], f"Monument importé: {data['monument_name']} ({data.get('construction_year', '')})")
 
     # Auto-geocode if no coordinates provided by the AI
+    primary_loc = next((loc for loc in data["locations"] if loc["role"] == "primary"), {})
     if data.get("latitude") is None or data.get("longitude") is None:
         from .services.city_coordinates import geocode_monument
-        primary_loc = next((l for l in data.get("locations", []) if l.get("role") == "primary"), None)
         coords = geocode_monument(
             data["monument_name"],
             city_name=primary_loc["city_name"] if primary_loc else None,
@@ -9360,47 +9360,74 @@ def monument_import() -> Response:
             country=primary_loc.get("country") if primary_loc else None,
         )
         if coords:
+            data["latitude"], data["longitude"] = coords["lat"], coords["lng"]
             conn.execute(
                 "UPDATE dim_monument SET latitude = ?, longitude = ? WHERE monument_id = ?",
                 (coords["lat"], coords["lng"], monument_id),
             )
             conn.commit()
 
-    # Auto-search photo from Wikipedia
-    _auto_import_monument_photo(conn, monument_id, data["monument_slug"], data["monument_name"])
+    photo_status = _auto_import_monument_photo(conn, monument_id, data, primary_loc.get("city_name") or "")
 
     return jsonify({
         "success": True,
         "monument_name": data["monument_name"],
         "monument_slug": data["monument_slug"],
         "monument_id": monument_id,
+        "photo_status": photo_status,
         "redirect": url_for("web.monument_detail", monument_slug=data["monument_slug"]),
     })
 
 
-def _auto_import_monument_photo(conn, monument_id: int, monument_slug: str, monument_name: str) -> None:
-    """Try to auto-import a photo from Wikipedia/Commons."""
-    try:
-        from .services.city_photos import search_annotation_images, download_web_image
-        from .services.monument_service import save_monument_photo
+def _auto_import_monument_photo(conn, monument_id: int, data: dict, city: str) -> str:
+    from io import BytesIO
+    from PIL import Image
+    from requests import RequestException
+    from .db import DatabaseError
+    from .services.city_photos import download_web_image
+    from .services.monument_service import save_monument_photo
+    from .services.photo_search import monument_image
 
-        images = search_annotation_images(monument_name, "", None, None)
-        if images:
-            img = images[0]
-            result = download_web_image(img.get("url", ""))
-            if result:
-                file_bytes, ext = result
-                save_monument_photo(
-                    conn, monument_id, monument_slug,
-                    file_bytes, f"auto-photo{ext}",
-                    source_url=img.get("source_page", ""),
-                    attribution=img.get("title", "Wikipedia/Wikimedia"),
-                    caption=f"Photo de {monument_name}",
-                    set_primary=True,
-                    image_url=img.get("url", ""),
-                )
-    except Exception:
-        pass  # Non-critical
+    def has_photo():
+        return conn.execute("SELECT 1 FROM dim_monument_photo WHERE monument_id=? LIMIT 1",
+                            (monument_id,)).fetchone() is not None
+
+    try:
+        if has_photo():
+            return "existing"
+        image = monument_image(data["monument_name"], city, data["latitude"], data["longitude"])
+        if not image:
+            return "unmatched"
+        for url in dict.fromkeys((image["thumb"], image["url"])):
+            if not url:
+                continue
+            result = download_web_image(url)
+            if not result:
+                continue
+            content, _ = result
+            try:
+                with Image.open(BytesIO(content), formats=["JPEG", "WEBP"]) as decoded:
+                    if min(decoded.size) < 200:
+                        continue
+                    ext = ".jpg" if decoded.format == "JPEG" else ".webp"
+                    decoded.load()
+            except (OSError, ValueError, Image.DecompressionBombError):
+                current_app.logger.warning("Invalid monument image for %s", monument_id)
+                continue
+            conn.execute("SELECT monument_id FROM dim_monument WHERE monument_id=? FOR UPDATE", (monument_id,))
+            if has_photo():
+                return "existing"
+            saved = save_monument_photo(
+                conn, monument_id, data["monument_slug"], content, f"auto-photo{ext}",
+                source_url=image["source_page"], attribution=image["title"],
+                caption=data["monument_name"], set_primary=True, image_url=image["url"],
+            )
+            return "imported" if saved["success"] else "failed"
+        return "failed"
+    except (DatabaseError, RequestException, OSError, ValueError, KeyError, TypeError):
+        conn.rollback()
+        current_app.logger.exception("Photo import failed for monument %s", monument_id)
+        return "failed"
 
 
 @web.route("/monuments/geocode-missing", methods=["POST"])

@@ -3683,6 +3683,13 @@
                     importResult.className = 'opt-test-result opt-test-success';
                     importResult.innerHTML = '✅ <strong>' + data.monument_name + '</strong> importé!<br>' +
                         '<a href="' + data.redirect + '" style="color:inherit;font-weight:700;">→ Voir le monument</a>';
+                    const photoMessages = {
+                        imported: cityTr("Photo du monument importée."),
+                        existing: cityTr("Photos existantes conservées."),
+                        unmatched: cityTr("Aucune photo suffisamment fiable. Fiche créée sans photo."),
+                        failed: cityTr("Import photo impossible. Le monument est enregistré.")
+                    };
+                    importResult.append(document.createElement('br'), photoMessages[data.photo_status]);
                 } else {
                     importResult.className = 'opt-test-result opt-test-error';
                     importResult.innerHTML = '❌ ' + data.error;

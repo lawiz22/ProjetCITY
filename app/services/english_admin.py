@@ -1,6 +1,10 @@
 """Offline English suggestions for administration, settings and tools."""
 
 LABELS = {
+    "Photo du monument importée.": "Monument photo imported.",
+    "Photos existantes conservées.": "Existing photos preserved.",
+    "Aucune photo suffisamment fiable. Fiche créée sans photo.": "No reliable match. Profile created without a photo.",
+    "Import photo impossible. Le monument est enregistré.": "Photo import failed. The monument was saved.",
     "Photo de profil": "Profile picture", "Retirer ma photo": "Remove my picture",
     "Enregistrer la photo": "Save picture",
     "JPG, PNG ou WebP · 5 Mo maximum · recadrage carré automatique":

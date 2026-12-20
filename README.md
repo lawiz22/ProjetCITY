@@ -79,6 +79,12 @@ python scripts\migrate_sqlite_to_postgres.py --pg-dsn "$env:PROJETCITY_DATABASE_
 
 ## Recherche de photos
 
+À l’import d’un monument sans photo, AI Lab cherche la photo principale d’un article
+Wikipédia correspondant au nom et au lieu. Le nom du fichier doit aussi correspondre.
+Si les coordonnées sont connues, celles de l’article doivent être à moins d’un kilomètre.
+Sans correspondance fiable, la fiche reste sans photo. Un nouvel import conserve
+les images existantes. La recherche manuelle reste disponible sur la fiche.
+
 Les fiches de villes, régions et pays réunissent Wikipédia, Wikimedia Commons et
 Openverse. Les onglets filtrent les résultats sans relancer la recherche.
 Saisir des mots-clés libres ou vider le champ pour revenir au lieu de la fiche.

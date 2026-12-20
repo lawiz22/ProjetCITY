@@ -2,12 +2,66 @@
 from concurrent.futures import ThreadPoolExecutor
 from itertools import zip_longest
 import logging
+import math
 import re
 from urllib.parse import unquote, urlsplit
 
 import requests
 
 from .city_photos import USER_AGENT, _FR_EN_ANNOTATION_DICT, _extract_keywords
+
+
+def monument_image(name: str, city: str, latitude: float | None, longitude: float | None) -> dict | None:
+    """Only consider a matching landmark article's own free lead photograph."""
+    from .monument_service import slugify
+
+    place = slugify(city)
+    words = set(slugify(name).split("-")) - {"de", "du", "des", "la", "le", "the", "of", "and", "l", "d", ""}
+    words -= set(place.split("-"))
+    located = latitude is not None and longitude is not None
+    if not words or (not place and not located):
+        return None
+    for lang in ("en", "fr"):
+        result = _get(f"https://{lang}.wikipedia.org/w/api.php", action="query", format="json",
+                      generator="search", gsrsearch=f"{name} {city}".strip(), gsrlimit=5,
+                      prop="pageimages|coordinates|extracts|pageprops", piprop="original|thumbnail",
+                      pithumbsize=1024, exintro=1, explaintext=1, exchars=300, exlimit=5)
+        matches = []
+        for page in result.get("query", {}).get("pages", {}).values():
+            props = page.get("pageprops", {})
+            title = slugify(page["title"])
+            if "disambiguation" in props or not words <= set(title.split("-")):
+                continue
+            if title.startswith(("list-of-", "liste-", "history-of-", "histoire-")):
+                continue
+            intro = slugify(page["title"] + " " + page.get("extract", ""))
+            if place and f"-{place}-" not in f"-{intro}-":
+                continue
+            if latitude is not None and longitude is not None:
+                coords = page.get("coordinates")
+                if not coords:
+                    continue
+                # Local distance in km; reject namesakes outside the immediate vicinity.
+                distance = 111.2 * math.hypot(coords[0]["lat"] - latitude,
+                    (coords[0]["lon"] - longitude) * math.cos(math.radians(latitude)))
+                if not distance <= 1.0:
+                    continue
+            image = page.get("original", {})
+            url = image.get("source", "")
+            filename = unquote(urlsplit(url).path.rsplit("/", 1)[-1])
+            if not url.startswith("https://upload.wikimedia.org/wikipedia/commons/"):
+                continue
+            if not filename.lower().endswith((".jpg", ".jpeg", ".webp")):
+                continue
+            tokens = set(slugify(filename).split("-"))
+            if not words <= tokens or tokens & {"map", "carte", "plan", "logo", "drawing", "painting", "portrait", "gravure"}:
+                continue
+            matches.append(dict(url=url, thumb=page.get("thumbnail", {}).get("source"),
+                                source_page="https://commons.wikimedia.org/wiki/File:" + requests.utils.quote(filename),
+                                title=filename))
+        if matches:
+            return matches[0] if len(matches) == 1 else None
+    return None
 
 
 def _get(url: str, **params) -> dict:
