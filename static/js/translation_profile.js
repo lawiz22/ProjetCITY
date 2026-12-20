@@ -3,6 +3,8 @@
     const feedback = root.querySelector('#tx-feedback');
     const message = feedback.querySelector('[role=status]');
     const panel = feedback.querySelector('details');
+    const progress = feedback.querySelector('progress');
+    const log = feedback.querySelector('#tx-log');
     let busy = false;
 
     async function post(body, phase) {
@@ -19,9 +21,10 @@
         return data;
     }
 
-    async function refresh() {
+    async function refresh(partial) {
         const url = new URL(location.href);
-        url.searchParams.set('status', 'pending');
+        if (partial) url.searchParams.delete('status');
+        else url.searchParams.set('status', 'pending');
         url.searchParams.delete('page');
         url.searchParams.delete('q');
         const response = await fetch(url, {cache: 'no-store'});
@@ -45,10 +48,25 @@
         busy = true;
         const body = new FormData(form);
         body.set('action', form.querySelector('button[name=action]').value);
-        const controls = root.querySelectorAll('.tx-generate button, #tx-results form[method=post] :is(button,textarea,input[name=note])');
+        const controls = root.querySelectorAll('.tx-generate button, #tx-results form[method=post] :is(button,textarea,input[name=note]), .ai-picker select:not(:disabled)');
         controls.forEach(control => control.disabled = true);
         message.textContent = cityTr("Préparation de la requête…");
         panel.hidden = true;
+        progress.hidden = true;
+        log.replaceChildren();
+        message.className = 'tx-running';
+        let saved = 0;
+        let failed = 0;
+        let active = null;
+        let timer;
+        const rows = new Map([...root.querySelectorAll('.tx-section')].map(row => [row.dataset.key, row]));
+        const errors = new Map();
+        function mark(key, style, text) {
+            const badge = rows.get(key)?.querySelector('summary strong');
+            if (!badge) return;
+            badge.className = style;
+            badge.textContent = text;
+        }
         try {
             ProjetCityAI.append(body);
             const preview = await post(body, 'preview');
@@ -58,25 +76,85 @@
             panel.hidden = false;
             panel.open = true;
             if (previewOnly) {
+                message.className = '';
                 message.textContent = cityTr("Aperçu seulement. Aucun appel IA.");
                 form.dataset.digest = preview.digest;
                 return;
             }
             if (form.dataset.digest && form.dataset.digest !== preview.digest) {
+                message.className = 'tx-error';
                 form.dataset.digest = preview.digest;
                 message.textContent = cityTr("La requête a changé. Vérifiez le nouvel aperçu.");
                 return;
             }
-            body.set('digest', preview.digest);
-            message.textContent = cityTr("Traduction en cours… Vous pouvez consulter les sections.");
-            const result = await post(body, 'send');
-            await refresh();
+            progress.max = Object.keys(preview.labels).length;
+            progress.value = 0;
+            progress.hidden = false;
+            const model = `${body.get('provider')} · ${body.get('model') || '—'}`;
+            for (const [i, group] of preview.groups.entries()) {
+                active = group;
+                const title = `${cityTr("Requête IA")} ${i + 1}/${preview.groups.length}`;
+                const start = Date.now();
+                const tick = () => {
+                    message.textContent = `⏳ ${title} · ${model} · ${Math.floor((Date.now() - start) / 1000)} s · ${saved ? '✅ ' : ''}${saved}/${progress.max} · ❌ ${failed}`;
+                };
+                tick();
+                timer = setInterval(tick, 1000);
+                body.set('digest', group.digest);
+                body.delete('section');
+                for (const key of group.keys) {
+                    body.append('section', key);
+                    mark(key, 'tx-running', cityTr("⏳ En cours"));
+                }
+                panel.querySelector('pre').textContent = `${title} · ${model}\n${preview.prompts[i]}`;
+                const result = await post(body, 'send');
+                clearInterval(timer);
+                active = null;
+                saved += result.count;
+                const line = document.createElement('div');
+                line.textContent = `${title} · ${result.count ? '✅' : '❌'} ${result.count}/${group.keys.length}`;
+                log.prepend(line);
+                for (const key of group.keys) {
+                    const reason = result.failures[key];
+                    if (!reason) {
+                        mark(key, 'tx-ok', cityTr("✓ Enregistrée"));
+                        continue;
+                    }
+                    failed++;
+                    errors.set(key, reason);
+                    mark(key, 'tx-error', cityTr("✗ Échec"));
+                    const error = document.createElement('div');
+                    error.className = 'tx-error';
+                    error.textContent = `✗ ${preview.labels[key]} (${key}) · ${reason}`;
+                    log.prepend(error);
+                }
+                progress.value = saved + failed;
+            }
             panel.open = false;
-            message.textContent = cityTr("Propositions à réviser : {count}. Aucune publication automatique.", {count: result.count});
+            message.className = failed ? 'tx-error' : 'tx-ok';
+            message.textContent = `${saved ? '✅ ' : ''}${saved}/${progress.max} · ❌ ${failed} · ` +
+                cityTr("Propositions à réviser : {count}. Aucune publication automatique.", {count: saved});
         } catch (error) {
-            message.textContent = error instanceof TypeError
-                ? cityTr("Réponse incertaine. Vérifiez la fiche avant de réessayer.") : error.message;
+            clearInterval(timer);
+            if (active) for (const key of active.keys) errors.set(key, error.message);
+            message.className = 'tx-error';
+            message.textContent = `${saved ? `✅ ${saved} · ` : ''}⚠ ` + (error instanceof TypeError
+                ? cityTr("Réponse incertaine. Vérifiez la fiche avant de réessayer.") : error.message);
         } finally {
+            if (saved) {
+                try {
+                    await refresh(errors.size > 0);
+                } catch (error) {
+                    message.className = 'tx-error';
+                    message.textContent += ' · ' + cityTr("Propositions enregistrées. Actualisez la fiche pour les voir.");
+                }
+            }
+            for (const row of root.querySelectorAll('.tx-section')) {
+                if (errors.has(row.dataset.key)) {
+                    rows.set(row.dataset.key, row);
+                    mark(row.dataset.key, 'tx-error', cityTr("✗ Échec"));
+                }
+            }
             controls.forEach(control => control.disabled = false);
             busy = false;
         }

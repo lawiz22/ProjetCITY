@@ -174,7 +174,7 @@ def test_country_translation_preview_and_send(translator, db_conn, monkeypatch):
     try:
         html = translator.get(url).get_data(as_text=True)
         assert "Canada · English" in html and "Aucune traduction anglaise" in html
-        assert html.count('<details class="tx-section">') == 2
+        assert len(re.findall(r'<details class="tx-section" data-key="[^"]+">', html)) == 2
         with translator.session_transaction() as session:
             form = dict(csrf=session["translation_token"], lang="en", kind="country", ident=ident,
                         action="generate_fiche", provider="openrouter", model="simulation")
@@ -184,7 +184,7 @@ def test_country_translation_preview_and_send(translator, db_conn, monkeypatch):
         texts["body"] = "Autre texte"
         assert translator.post(url, data=form).status_code == 400 and not calls
         texts["body"] = "Bonjour"
-        assert translator.post(url, data=form).get_json() == {"count": 2}
+        assert translator.post(url, data=form).get_json() == {"count": 2, "failures": {}}
         assert calls == preview["prompts"]
         html = translator.get(url).get_data(as_text=True)
         assert "Aucune traduction validée" in html and "Hello" in html
@@ -192,6 +192,42 @@ def test_country_translation_preview_and_send(translator, db_conn, monkeypatch):
     finally:
         db_conn.execute("DELETE FROM dim_country WHERE country_id=%s", (ident,))
         db_conn.commit()
+
+
+def test_partial_profile_keeps_valid_sections_across_requests(translator, monkeypatch):
+    import json
+    from app.services import translations as tx
+    texts = {f"fiche.{i}": f"Année 2020 {'texte ' * 24}" for i in range(73)}
+    monkeypatch.setattr(tx, "sources", lambda *_: texts)
+    monkeypatch.setattr(tx.ai_service, "load_provider_settings", lambda *_: {"api_key": "mock"})
+
+    def simulate(key, model, prompt, **kwargs):
+        data = json.loads(prompt.split("\nTextes : ")[1])
+        reply = {k: "Year 2020" for k in data}
+        if "fiche.1" in reply:
+            reply["fiche.1"] = "Year 2021"
+        return {"success": True, "reply": json.dumps(reply)}
+
+    monkeypatch.setattr(tx.ai_service, "chat_completion", simulate)
+    url = "/translations/?kind=city&ident=1&lang=en"
+    translator.get(url)
+    with translator.session_transaction() as session:
+        form = dict(csrf=session["translation_token"], lang="en", kind="city", ident=1,
+                    action="generate_fiche", provider="openrouter", model="simulation")
+    groups = translator.post(url, data=dict(form, phase="preview")).get_json()["groups"]
+    assert len(groups) == 2
+    for group in groups:
+        result = translator.post(url, data=dict(form, phase="send", section=group["keys"],
+                                                digest=group["digest"])).get_json()
+        if "fiche.1" in group["keys"]:
+            assert "2021" in result["failures"]["fiche.1"]
+            assert result["count"] == len(group["keys"]) - 1
+        else:
+            assert result["count"] == len(group["keys"])
+    retry = translator.post(url, data=dict(form, phase="preview")).get_json()
+    assert retry["groups"][0]["keys"] == ["fiche.1"]
+    html = translator.get(url).get_data(as_text=True)
+    assert "✓ À réviser" in html and "Aucune traduction validée" in html
 
 
 def test_translation_publication(app, translator, monkeypatch):

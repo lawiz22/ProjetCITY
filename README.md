@@ -114,7 +114,10 @@ n'est lancée au démarrage ni pendant la consultation.
 4. Sur une fiche, **Gérer la traduction** ouvre le suivi anglais. **Voir la requête IA**
    affiche les textes et le glossaire sans appel payant. **Traduire la fiche avec l’IA**
    traite les sections manquantes ou périmées sans recharger la page. Garder l’onglet
-   ouvert, puis déplier les propositions pour les vérifier avant validation.
+   ouvert : le suivi affiche la requête active, le modèle, la durée et les résultats.
+   Un crochet vert indique une proposition enregistrée, pas une validation humaine.
+   Les sections non conformes sont signalées sans annuler les autres. Relancer la fiche
+   ignore les propositions déjà en attente. Déplier les propositions avant validation.
    Pour plusieurs fiches, filtrer les lots
    par pays et région (25 fiches par défaut, maximum 100). Les lots
    ne publient rien. Reprendre depuis l'historique avec le même compte et

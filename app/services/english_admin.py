@@ -1,6 +1,7 @@
 """Offline English suggestions for administration, settings and tools."""
 
 LABELS = {
+    "⏳ En cours": "⏳ In progress", "✓ Enregistrée": "✓ Saved", "✗ Échec": "✗ Failed",
     "Aucun texte à traduire": "No text to translate",
     "Aucune traduction anglaise": "No English translation",
     "Aucune traduction validée": "No approved translation",

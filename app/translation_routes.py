@@ -194,14 +194,24 @@ def update():
         elif action == "generate" or (action == "generate_fiche" and kind != "ui"):
             keys = [form["key"]] if action == "generate" else None
             selected = tx.select_sections(lang, kind, ident, keys)
+            asynchronous = form.get("phase") == "send"
+            if asynchronous and "section" in form:
+                subset = form.getlist("section")
+                if not set(subset) <= selected.keys():
+                    raise ValueError("La fiche a changé. Actualisez la page.")
+                selected = {k: selected[k] for k in subset}
             if form.get("phase") == "preview":
                 _, prompts = tx.translation_prompts(lang, kind, selected)
-                return {"prompts": [text for _, text in prompts], "digest": tx.prompt_digest(prompts)}
-            asynchronous = form.get("phase") == "send"
+                return {"prompts": [text for _, text in prompts], "digest": tx.prompt_digest(prompts),
+                        "groups": [{"keys": list(group), "digest": tx.prompt_digest([(group, text)])}
+                                   for group, text in prompts],
+                        "labels": {key: row["source"][:65] for key, row in selected.items()}}
+            failures = {}
             tx.generate_selected(lang, kind, ident, selected, form.get("provider", ""), form.get("model", ""),
-                                 preview=form["digest"] if asynchronous else None)
+                                 preview=form["digest"] if asynchronous else None,
+                                 failures=failures if asynchronous and kind != "ui" else None)
             if asynchronous:
-                return {"count": len(selected)}
+                return {"count": len(selected) - len(failures), "failures": failures}
         elif action in ("edit", "reject", "approve", "withdraw", "restore"):
             key = form["key"]
             tx.record(lang, kind, ident, action, {key: form["version"]},
