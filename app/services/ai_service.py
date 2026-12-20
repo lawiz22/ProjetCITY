@@ -8,6 +8,7 @@ the provider/model per request by posting ``provider`` and ``model`` fields.
 from __future__ import annotations
 
 import hashlib
+import re
 import threading
 import time
 from pathlib import Path
@@ -335,6 +336,7 @@ def chat_completion(
     max_tokens: int = 2000,
     temperature: float | None = None,
     timeout: int = 300,
+    lab_step: bool = False,
 ) -> dict[str, Any]:
     """Send one user message and return ``{success, reply, model, tokens, provider}``."""
     info = get_provider_info(resolve_provider(provider))
@@ -352,22 +354,43 @@ def chat_completion(
     }
     if temperature is not None:
         payload["temperature"] = temperature
+    if lab_step and info["id"] == "openrouter":
+        # Reasoning and visible output share the same completion budget.
+        payload["reasoning"] = {"effort": "low", "exclude": True}
     try:
         resp = requests.post(f"{info['api_base']}/chat/completions", headers=headers, json=payload, timeout=timeout)
         if resp.status_code >= 400:
             return {"success": False, "provider": info["id"],
                     "error": _http_error_message(info, resp.status_code, model, resp)}
         data = resp.json()
-        if isinstance(data, dict) and data.get("error"):
-            err = data["error"]
-            detail = err.get("message") if isinstance(err, dict) else str(err)
-            return {"success": False, "provider": info["id"], "error": f"Erreur {info['label']} : {detail}"}
-        reply = ""
-        if data.get("choices"):
-            reply = (data["choices"][0].get("message") or {}).get("content") or ""
+        if not isinstance(data, dict):
+            return {"success": False, "provider": info["id"], "error": f"Réponse {info['label']} invalide."}
         tokens = (data.get("usage") or {}).get("total_tokens", 0)
         if isinstance(tokens, int) and tokens > 0:
             add_tokens(tokens, info["id"])
+        choices = data.get("choices")
+        choice = choices[0] if isinstance(choices, list) and choices and isinstance(choices[0], dict) else {}
+        message = choice.get("message") or {}
+        content = message.get("content") if isinstance(message, dict) else None
+        if isinstance(content, list):
+            content = "".join(part["text"] for part in content if isinstance(part, dict)
+                              and part.get("type") in ("text", "output_text") and isinstance(part.get("text"), str))
+        reply = content.strip() if isinstance(content, str) else ""
+        finish = choice.get("finish_reason")
+        error = data.get("error") or choice.get("error")
+        reason = ""
+        if error:
+            reason = str(error.get("message") or "Erreur du fournisseur") if isinstance(error, dict) else str(error)
+        elif finish == "length" and (lab_step or not reply):
+            reason = f"Limite de sortie atteinte ({max_tokens} jetons). Réponse incomplète."
+        elif finish in ("content_filter", "error") or (isinstance(message, dict) and message.get("refusal")):
+            reason = "Réponse refusée ou interrompue par le fournisseur."
+        elif not reply or (lab_step and re.fullmatch(r"```(?:python)?\s*```", reply, re.I)):
+            reason = "Aucun texte reçu du modèle."
+        if reason:
+            usage = f" · {tokens} jetons déclarés" if tokens else ""
+            return {"success": False, "provider": info["id"], "tokens": tokens,
+                    "error": f"{info['label']} · {model} : {reason}{usage}"}
         return {
             "success": True,
             "provider": info["id"],
@@ -397,10 +420,12 @@ def generate_city(
     max_tokens: int = 2000,
     temperature: float = 0.3,
     provider: str | None = None,
+    lab_step: bool = False,
 ) -> dict[str, Any]:
     """Fill ``{CITY_INPUT}`` in the prompt and send it to the active provider."""
     final_prompt = prompt_text.replace("{CITY_INPUT}", city_input)
-    return chat_completion(api_key, model, final_prompt, provider=provider, max_tokens=max_tokens, temperature=temperature)
+    return chat_completion(api_key, model, final_prompt, provider=provider, max_tokens=max_tokens,
+                           temperature=temperature, lab_step=lab_step)
 
 
 def load_prompt(name: str) -> str:

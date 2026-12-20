@@ -535,6 +535,36 @@ class TestCityPdf:
 
 
 class TestAiProviders:
+    def test_lab_openrouter_output_and_usage(self, app, monkeypatch):
+        from unittest.mock import Mock
+        from app.services import ai_service
+
+        usage = Mock()
+        response = Mock(status_code=200)
+        post = Mock(return_value=response)
+        monkeypatch.setattr(ai_service.requests, "post", post)
+        monkeypatch.setattr(ai_service, "add_tokens", usage)
+        with app.app_context():
+            for content, finish in [("", "length"), ("partiel", "length"), ("  ", "stop"),
+                                    ("```python\n```", "stop"), (None, "content_filter")]:
+                response.json.return_value = {
+                    "choices": [{"message": {"content": content}, "finish_reason": finish}],
+                    "usage": {"total_tokens": 2100},
+                }
+                result = ai_service.generate_city("mock", "model", "Laval", "{CITY_INPUT}",
+                                                  provider="openrouter", lab_step=True)
+                assert not result["success"] and "2100" in result["error"]
+                usage.assert_called_with(2100, "openrouter")
+            assert post.call_count == usage.call_count == 5
+            assert post.call_args.kwargs["json"]["reasoning"]["effort"] == "low"
+            response.json.return_value = {"choices": [{"message": {"content": [
+                {"type": "reasoning", "text": "ignored"}, {"type": "text", "text": "Laval"}
+            ]}}]}
+            result = ai_service.chat_completion("mock", "model", "test", provider="openrouter", lab_step=True)
+            assert result["success"] and result["reply"] == "Laval"
+            ai_service.chat_completion("mock", "model", "test", provider="mammouth", lab_step=True)
+            assert "reasoning" not in post.call_args.kwargs["json"]
+
     def test_healthz(self, client):
         resp = client.get("/healthz")
         assert resp.status_code == 200

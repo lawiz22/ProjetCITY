@@ -77,6 +77,14 @@ python scripts\migrate_sqlite_to_postgres.py --pg-dsn "$env:PROJETCITY_DATABASE_
 
 ---
 
+## AI Lab — villes et pays
+
+Avec OpenRouter, AI Lab demande un effort de raisonnement réduit sans augmenter
+le plafond de sortie. Une réponse vide ou tronquée ne valide pas l’étape.
+Le lancement des trois étapes s’arrête au premier échec sans réessai automatique.
+Les jetons déclarés par le fournisseur restent comptés même en cas d’échec.
+Utiliser le bouton de l’étape concernée pour ne pas repayer les autres.
+
 ## Langues et traductions
 
 En haut de page, la langue affichée apparaît en premier, en gros avec une coche.

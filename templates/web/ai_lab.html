@@ -1866,6 +1866,14 @@
     }
 
     /* ---- Generic step runner (returns a Promise) ---- */
+    function readLabResult(data, stripFences) {
+        if (data.tokens_total !== undefined) tokenEl.textContent = data.tokens_total;
+        var text = typeof data.reply === 'string' ? data.reply.trim() : '';
+        if (stripFences) text = text.replace(/^```python\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/i, '').trim();
+        if (!data.success || !text) throw new Error(data.error || 'Aucun texte reçu du modèle.');
+        return text;
+    }
+
     function runStep(num) {
         var opts = stepOpts[num];
         var promptEl   = document.getElementById(opts.promptId);
@@ -1877,6 +1885,9 @@
         var city = cityInput.value.trim();
         if (!city) return Promise.reject(new Error('Pas de ville'));
 
+        stepDone[num] = false;
+        checkEl.classList.remove('visible');
+        document.getElementById('add-city-panel').style.display = 'none';
         genBtn.disabled = true;
         genBtn.textContent = '⏳ Génération en cours…';
         resultWrap.style.display = '';
@@ -1887,36 +1898,23 @@
         ProjetCityAI.append(fd);
         fd.append('prompt_text', promptEl.value);
         fd.append('max_tokens', String(opts.maxTokens || 2000));
+        fd.append('lab_step', 'city');
 
         return fetch(generateUrl, { method: 'POST', body: fd })
             .then(function(r) { return r.json(); })
             .then(function(data) {
                 genBtn.disabled = false;
                 genBtn.textContent = opts.label;
-                if (data.success) {
-                    var text = data.reply;
-                    if (opts.stripFences) {
-                        text = text.replace(/^```python\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/i, '');
-                    }
-                    resultEl.value = text;
-                    if (data.tokens_total !== undefined) {
-                        tokenEl.textContent = data.tokens_total;
-                    }
-                    stepDone[num] = true;
-                    checkEl.classList.add('visible');
-                    checkAllDone();
-                    return true;
-                } else {
-                    resultEl.value = '❌ ERREUR : ' + data.error;
-                    throw new Error(data.error);
-                }
+                resultEl.value = readLabResult(data, opts.stripFences);
+                stepDone[num] = true;
+                checkEl.classList.add('visible');
+                checkAllDone();
+                return true;
             })
             .catch(function(err) {
                 genBtn.disabled = false;
                 genBtn.textContent = opts.label;
-                if (!resultEl.value.startsWith('❌')) {
-                    resultEl.value = '❌ Erreur réseau : ' + err.message;
-                }
+                resultEl.value = '❌ ERREUR : ' + err.message;
                 throw err;
             });
     }
@@ -1937,7 +1935,7 @@
         document.getElementById(opts.genBtnId).addEventListener('click', function() {
             var city = cityInput.value.trim();
             if (!city) { alert('Entrez un nom de ville en haut.'); return; }
-            runStep(num);
+            runStep(num).catch(function(err) { genAllStatus.textContent = '❌ ' + err.message; });
         });
         document.getElementById(opts.copyBtnId).addEventListener('click', function() {
             var el = document.getElementById(opts.resultId);
@@ -1950,25 +1948,15 @@
         });
     });
 
-    /* ---- GENERATE ALL — Chain steps with retry ---- */
+    /* ---- GENERATE ALL — one request per step ---- */
     var genAllBtn    = document.getElementById('generate-all-btn');
     var genAllStatus = document.getElementById('generate-all-status');
 
-    function runStepWithRetry(num, maxRetries) {
-        var attempt = 0;
-        function tryOnce() {
-            attempt++;
-            genAllStatus.innerHTML = '⏳ Step ' + num + '/3 en cours… ' +
-                (attempt > 1 ? '(tentative ' + attempt + '/' + maxRetries + ')' : '');
-            return runStep(num).catch(function(err) {
-                if (attempt < maxRetries) {
-                    genAllStatus.innerHTML = '⚠️ Step ' + num + ' échoué — nouvelle tentative dans 3s…';
-                    return new Promise(function(resolve) { setTimeout(resolve, 3000); }).then(tryOnce);
-                }
-                throw new Error('Step ' + num + ' échoué après ' + maxRetries + ' tentatives : ' + err.message);
-            });
+    async function runLabSteps(run, status) {
+        for (var num = 1; num <= 3; num++) {
+            status.textContent = '⏳ Step ' + num + '/3 en cours…';
+            await run(num);
         }
-        return tryOnce();
     }
 
     genAllBtn.addEventListener('click', function() {
@@ -1980,9 +1968,7 @@
         genAllStatus.style.display = '';
         genAllStatus.className = 'generate-all-status';
 
-        runStepWithRetry(1, 3)
-            .then(function() { return runStepWithRetry(2, 3); })
-            .then(function() { return runStepWithRetry(3, 3); })
+        runLabSteps(runStep, genAllStatus)
             .then(function() {
                 genAllBtn.disabled = false;
                 genAllBtn.textContent = '🦣 Générer les 3 étapes';
@@ -1992,7 +1978,7 @@
             .catch(function(err) {
                 genAllBtn.disabled = false;
                 genAllBtn.textContent = '🦣 Générer les 3 étapes';
-                genAllStatus.innerHTML = '❌ ' + err.message;
+                genAllStatus.textContent = '❌ ' + err.message;
                 genAllStatus.className = 'generate-all-status generate-all-error';
             });
     });
@@ -2370,46 +2356,12 @@
 
     /* ---- Country Step 1 — Population ---- */
     var country1GenBtn  = document.getElementById('country1-generate');
-    var country1Prompt  = document.getElementById('country1-prompt');
-    var country1ResWrap = document.getElementById('country1-result-wrap');
     var country1Result  = document.getElementById('country1-result');
-    var country1Check   = document.getElementById('country-step1-check');
 
     country1GenBtn.addEventListener('click', function() {
         var name = countryInput.value.trim();
         if (!name) { alert('Entrez un nom de pays.'); return; }
-        country1GenBtn.disabled = true;
-        country1GenBtn.textContent = '⏳ Génération en cours…';
-        country1ResWrap.style.display = '';
-        country1Result.value = 'Interrogation de ' + modelSelect.value + '…';
-
-        var fd = new FormData();
-        fd.append('city_input', name);
-        ProjetCityAI.append(fd);
-        fd.append('prompt_text', country1Prompt.value);
-        fd.append('max_tokens', '2000');
-
-        fetch(generateUrl, { method: 'POST', body: fd })
-            .then(function(r) { return r.json(); })
-            .then(function(data) {
-                country1GenBtn.disabled = false;
-                country1GenBtn.textContent = '🚀 Générer Step 1';
-                if (data.success) {
-                    var text = data.reply.replace(/^```python\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/i, '');
-                    country1Result.value = text;
-                    if (data.tokens_total !== undefined) tokenEl.textContent = data.tokens_total;
-                    country1Check.classList.add('visible');
-                    countryStepDone[1] = true;
-                    checkCountryAllDone();
-                } else {
-                    country1Result.value = '❌ ERREUR : ' + data.error;
-                }
-            })
-            .catch(function(err) {
-                country1GenBtn.disabled = false;
-                country1GenBtn.textContent = '🚀 Générer Step 1';
-                country1Result.value = '❌ Erreur réseau : ' + err.message;
-            });
+        runCountryStep(1).catch(showCountryError);
     });
 
     document.getElementById('country1-copy').addEventListener('click', function() {
@@ -2423,45 +2375,12 @@
 
     /* ---- Country Step 2 — Fiche détaillée ---- */
     var country2GenBtn  = document.getElementById('country2-generate');
-    var country2Prompt  = document.getElementById('country2-prompt');
-    var country2ResWrap = document.getElementById('country2-result-wrap');
     var country2Result  = document.getElementById('country2-result');
-    var country2Check   = document.getElementById('country-step2-check');
 
     country2GenBtn.addEventListener('click', function() {
         var name = countryInput.value.trim();
         if (!name) { alert('Entrez un nom de pays.'); return; }
-        country2GenBtn.disabled = true;
-        country2GenBtn.textContent = '⏳ Génération en cours…';
-        country2ResWrap.style.display = '';
-        country2Result.value = 'Interrogation de ' + modelSelect.value + '…';
-
-        var fd = new FormData();
-        fd.append('city_input', name);
-        ProjetCityAI.append(fd);
-        fd.append('prompt_text', country2Prompt.value);
-        fd.append('max_tokens', '4000');
-
-        fetch(generateUrl, { method: 'POST', body: fd })
-            .then(function(r) { return r.json(); })
-            .then(function(data) {
-                country2GenBtn.disabled = false;
-                country2GenBtn.textContent = '🚀 Générer Step 2';
-                if (data.success) {
-                    country2Result.value = data.reply;
-                    if (data.tokens_total !== undefined) tokenEl.textContent = data.tokens_total;
-                    country2Check.classList.add('visible');
-                    countryStepDone[2] = true;
-                    checkCountryAllDone();
-                } else {
-                    country2Result.value = '❌ ERREUR : ' + data.error;
-                }
-            })
-            .catch(function(err) {
-                country2GenBtn.disabled = false;
-                country2GenBtn.textContent = '🚀 Générer Step 2';
-                country2Result.value = '❌ Erreur réseau : ' + err.message;
-            });
+        runCountryStep(2).catch(showCountryError);
     });
 
     document.getElementById('country2-copy').addEventListener('click', function() {
@@ -2475,45 +2394,12 @@
 
     /* ---- Country Step 3 — Fiche complète ---- */
     var country3GenBtn  = document.getElementById('country3-generate');
-    var country3Prompt  = document.getElementById('country3-prompt');
-    var country3ResWrap = document.getElementById('country3-result-wrap');
     var country3Result  = document.getElementById('country3-result');
-    var country3Check   = document.getElementById('country-step3-check');
 
     country3GenBtn.addEventListener('click', function() {
         var name = countryInput.value.trim();
         if (!name) { alert('Entrez un nom de pays.'); return; }
-        country3GenBtn.disabled = true;
-        country3GenBtn.textContent = '⏳ Génération en cours…';
-        country3ResWrap.style.display = '';
-        country3Result.value = 'Interrogation de ' + modelSelect.value + '…';
-
-        var fd = new FormData();
-        fd.append('city_input', name);
-        ProjetCityAI.append(fd);
-        fd.append('prompt_text', country3Prompt.value);
-        fd.append('max_tokens', '8000');
-
-        fetch(generateUrl, { method: 'POST', body: fd })
-            .then(function(r) { return r.json(); })
-            .then(function(data) {
-                country3GenBtn.disabled = false;
-                country3GenBtn.textContent = '🚀 Générer Step 3';
-                if (data.success) {
-                    country3Result.value = data.reply;
-                    if (data.tokens_total !== undefined) tokenEl.textContent = data.tokens_total;
-                    country3Check.classList.add('visible');
-                    countryStepDone[3] = true;
-                    checkCountryAllDone();
-                } else {
-                    country3Result.value = '❌ ERREUR : ' + data.error;
-                }
-            })
-            .catch(function(err) {
-                country3GenBtn.disabled = false;
-                country3GenBtn.textContent = '🚀 Générer Step 3';
-                country3Result.value = '❌ Erreur réseau : ' + err.message;
-            });
+        runCountryStep(3).catch(showCountryError);
     });
 
     document.getElementById('country3-copy').addEventListener('click', function() {
@@ -2543,6 +2429,9 @@
         var resWrap = document.getElementById(o.wrap);
         var resEl = document.getElementById(o.result);
         var checkEl = document.getElementById(o.check);
+        countryStepDone[num] = false;
+        checkEl.classList.remove('visible');
+        document.getElementById('add-country-panel').style.display = 'none';
         genBtn.disabled = true;
         genBtn.textContent = '⏳ Génération en cours…';
         resWrap.style.display = '';
@@ -2552,46 +2441,29 @@
         ProjetCityAI.append(fd);
         fd.append('prompt_text', document.getElementById(o.prompt).value);
         fd.append('max_tokens', o.tokens);
+        fd.append('lab_step', 'country');
         return fetch(generateUrl, { method: 'POST', body: fd })
             .then(function(r) { return r.json(); })
             .then(function(data) {
                 genBtn.disabled = false;
                 genBtn.textContent = o.label;
-                if (data.success) {
-                    var text = data.reply;
-                    if (o.strip) text = text.replace(/^```python\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/i, '');
-                    resEl.value = text;
-                    if (data.tokens_total !== undefined) tokenEl.textContent = data.tokens_total;
-                    checkEl.classList.add('visible');
-                    countryStepDone[num] = true;
-                    checkCountryAllDone();
-                    return true;
-                } else {
-                    resEl.value = '❌ ERREUR : ' + data.error;
-                    throw new Error(data.error);
-                }
+                resEl.value = readLabResult(data, o.strip);
+                checkEl.classList.add('visible');
+                countryStepDone[num] = true;
+                checkCountryAllDone();
+                return true;
             })
             .catch(function(err) {
                 genBtn.disabled = false;
                 genBtn.textContent = o.label;
+                resEl.value = '❌ ERREUR : ' + err.message;
                 throw err;
             });
     }
 
-    function runCountryStepWithRetry(num, maxRetries) {
-        var attempt = 0;
-        function tryOnce() {
-            attempt++;
-            countryGenAllStatus.innerHTML = '⏳ Step ' + num + '/3 en cours… ' + (attempt > 1 ? '(tentative ' + attempt + '/' + maxRetries + ')' : '');
-            return runCountryStep(num).catch(function(err) {
-                if (attempt < maxRetries) {
-                    countryGenAllStatus.innerHTML = '⚠️ Step ' + num + ' échoué — nouvelle tentative dans 3s…';
-                    return new Promise(function(resolve) { setTimeout(resolve, 3000); }).then(tryOnce);
-                }
-                throw new Error('Step ' + num + ' échoué après ' + maxRetries + ' tentatives : ' + err.message);
-            });
-        }
-        return tryOnce();
+    function showCountryError(err) {
+        countryGenAllStatus.textContent = '❌ ' + err.message;
+        countryGenAllStatus.className = 'generate-all-status generate-all-error';
     }
 
     countryGenAllBtn.addEventListener('click', function() {
@@ -2601,9 +2473,7 @@
         countryGenAllBtn.textContent = '⏳ Génération en cours…';
         countryGenAllStatus.style.display = '';
         countryGenAllStatus.className = 'generate-all-status';
-        runCountryStepWithRetry(1, 3)
-            .then(function() { return runCountryStepWithRetry(2, 3); })
-            .then(function() { return runCountryStepWithRetry(3, 3); })
+        runLabSteps(runCountryStep, countryGenAllStatus)
             .then(function() {
                 countryGenAllBtn.disabled = false;
                 countryGenAllBtn.textContent = '🦣 Générer les 3 étapes';
@@ -2613,8 +2483,7 @@
             .catch(function(err) {
                 countryGenAllBtn.disabled = false;
                 countryGenAllBtn.textContent = '🦣 Générer les 3 étapes';
-                countryGenAllStatus.innerHTML = '❌ ' + err.message;
-                countryGenAllStatus.className = 'generate-all-status generate-all-error';
+                showCountryError(err);
             });
     });
 

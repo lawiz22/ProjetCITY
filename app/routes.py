@@ -5627,8 +5627,9 @@ def options_generate() -> Response:
         return jsonify({"success": False, "error": "Le prompt est vide."})
 
     max_tokens = int(request.form.get("max_tokens", 2000))
-    result = generate_city(api_key, model, city_input, prompt_text, max_tokens=max_tokens)
-    if result.get("success"):
+    result = generate_city(api_key, model, city_input, prompt_text, max_tokens=max_tokens,
+                           lab_step=request.form.get("lab_step") in ("city", "country"))
+    if result.get("success") or result.get("tokens"):
         result["tokens_total"] = load_settings().get("tokens_used", 0)
     return jsonify(result)
 
