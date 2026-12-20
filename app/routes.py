@@ -5637,8 +5637,8 @@ def options_generate() -> Response:
 @web.route("/ai-lab/suggest-city", methods=["POST"])
 @editor_required
 def ai_lab_suggest_city() -> Response:
-    """Ask Mammouth to suggest a city not yet in the DB, prioritizing missing regions."""
-    from .services.ai_service import load_settings, generate_city
+    """Suggest a city not yet in the DB, prioritizing missing regions."""
+    from .services.ai_service import load_settings, generate_suggestion
     from .db import get_db
     import random
 
@@ -5777,7 +5777,7 @@ def ai_lab_suggest_city() -> Response:
                 f"Aucun autre texte."
             )
 
-    result = generate_city(api_key, model, "", prompt, max_tokens=50, temperature=0.9)
+    result = generate_suggestion(api_key, model, prompt, max_tokens=50, temperature=0.9)
     if result.get("success"):
         result["tokens_total"] = load_settings().get("tokens_used", 0)
     return jsonify(result)
@@ -6013,8 +6013,8 @@ def ai_lab_country_import() -> Response:
 @web.route("/ai-lab/suggest-country", methods=["POST"])
 @editor_required
 def ai_lab_suggest_country() -> Response:
-    """Ask Mammouth to suggest a random country not yet in the DB."""
-    from .services.ai_service import load_settings, generate_city
+    """Suggest a random country not yet in the DB."""
+    from .services.ai_service import load_settings, generate_suggestion
     from .db import get_db
 
     settings = load_settings()
@@ -6047,7 +6047,7 @@ def ai_lab_suggest_country() -> Response:
             "Aucun autre texte."
         )
 
-    result = generate_city(api_key, model, "", prompt, max_tokens=50, temperature=0.9)
+    result = generate_suggestion(api_key, model, prompt, max_tokens=50, temperature=0.9)
     if result.get("success"):
         result["tokens_total"] = load_settings().get("tokens_used", 0)
     return jsonify(result)
@@ -6524,8 +6524,8 @@ def ai_lab_fetch_media() -> Response:
 @web.route("/ai-lab/suggest-region", methods=["POST"])
 @editor_required
 def ai_lab_suggest_region() -> Response:
-    """Ask Mammouth to suggest a region/province not yet in the DB for a given country."""
-    from .services.ai_service import load_settings, generate_city
+    """Suggest a region/province not yet in the DB for a given country."""
+    from .services.ai_service import load_settings, generate_suggestion
     from .db import get_db
 
     settings = load_settings()
@@ -6568,7 +6568,7 @@ def ai_lab_suggest_region() -> Response:
             f"Aucun autre texte."
         )
 
-    result = generate_city(api_key, model, "", prompt, max_tokens=50, temperature=0.9)
+    result = generate_suggestion(api_key, model, prompt, max_tokens=50, temperature=0.9)
     if result.get("success"):
         result["tokens_total"] = load_settings().get("tokens_used", 0)
     return jsonify(result)
@@ -6577,8 +6577,8 @@ def ai_lab_suggest_region() -> Response:
 @web.route("/ai-lab/suggest-event", methods=["POST"])
 @editor_required
 def ai_lab_suggest_event() -> Response:
-    """Ask Mammouth to suggest a historical event not yet in the DB."""
-    from .services.ai_service import load_settings, generate_city
+    """Suggest a historical event not yet in the DB."""
+    from .services.ai_service import load_settings, generate_suggestion
     from .services.event_service import CATEGORY_LABELS
     from .db import get_db
 
@@ -6641,7 +6641,7 @@ def ai_lab_suggest_event() -> Response:
         f"Aucun autre texte, aucune explication."
     )
 
-    result = generate_city(api_key, model, "", prompt, max_tokens=80, temperature=0.5)
+    result = generate_suggestion(api_key, model, prompt, max_tokens=80, temperature=0.5)
     if result.get("success"):
         result["tokens_total"] = load_settings().get("tokens_used", 0)
     return jsonify(result)
@@ -7195,8 +7195,8 @@ def event_photo_import_web(event_slug: str) -> Response:
 @web.route("/ai-lab/suggest-person", methods=["POST"])
 @editor_required
 def ai_lab_suggest_person() -> Response:
-    """Ask Mammouth to suggest a historical figure not yet in the DB."""
-    from .services.ai_service import load_settings, generate_city
+    """Suggest a historical figure not yet in the DB."""
+    from .services.ai_service import load_settings, generate_suggestion
     from .services.person_service import CATEGORY_LABELS
     from .db import get_db
 
@@ -7255,7 +7255,7 @@ def ai_lab_suggest_person() -> Response:
         f"Aucun autre texte, aucune explication."
     )
 
-    result = generate_city(api_key, model, "", prompt, max_tokens=80, temperature=0.5)
+    result = generate_suggestion(api_key, model, prompt, max_tokens=80, temperature=0.5)
     if result.get("success"):
         result["tokens_total"] = load_settings().get("tokens_used", 0)
     return jsonify(result)
@@ -7780,8 +7780,8 @@ def person_photo_import_web(person_slug: str) -> Response:
 @web.route("/ai-lab/suggest-monument", methods=["POST"])
 @editor_required
 def ai_lab_suggest_monument() -> Response:
-    """Ask Mammouth to suggest a monument not yet in the DB."""
-    from .services.ai_service import load_settings, generate_city
+    """Suggest a monument not yet in the DB."""
+    from .services.ai_service import load_settings, generate_suggestion
     from .services.monument_service import CATEGORY_LABELS
     from .db import get_db
 
@@ -7840,7 +7840,7 @@ def ai_lab_suggest_monument() -> Response:
         f"Aucun autre texte, aucune explication."
     )
 
-    result = generate_city(api_key, model, "", prompt, max_tokens=80, temperature=0.5)
+    result = generate_suggestion(api_key, model, prompt, max_tokens=80, temperature=0.5)
     if result.get("success"):
         result["tokens_total"] = load_settings().get("tokens_used", 0)
     return jsonify(result)
@@ -8084,8 +8084,8 @@ def ai_lab_refine_monument_save() -> Response:
 @web.route("/ai-lab/suggest-legend", methods=["POST"])
 @editor_required
 def ai_lab_suggest_legend() -> Response:
-    """Ask Mammouth to suggest a legend/unexplained event not yet in the DB."""
-    from .services.ai_service import load_settings, generate_city
+    """Suggest a legend/unexplained event not yet in the DB."""
+    from .services.ai_service import load_settings, generate_suggestion
     from .services.legend_service import CATEGORY_LABELS, TYPE_LABELS
     from .db import get_db
 
@@ -8157,7 +8157,7 @@ def ai_lab_suggest_legend() -> Response:
         f"Aucun autre texte, aucune explication."
     )
 
-    result = generate_city(api_key, model, "", prompt, max_tokens=80, temperature=0.5)
+    result = generate_suggestion(api_key, model, prompt, max_tokens=80, temperature=0.5)
     if result.get("success") and result.get("reply", "").strip().upper() == "AUCUN_RESULTAT":
         location_label = filter_city or filter_region or filter_country or "ce lieu"
         result["reply"] = ""

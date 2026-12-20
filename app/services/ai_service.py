@@ -411,6 +411,14 @@ def test_connection(api_key: str, model: str, provider: str | None = None) -> di
     return chat_completion(api_key, model, "Réponds uniquement: OK", provider=provider, max_tokens=10, timeout=30)
 
 
+def generate_suggestion(api_key: str, model: str, prompt: str, *, max_tokens: int, temperature: float) -> dict[str, Any]:
+    """Allow room for reasoning without using the full profile budget."""
+    provider = resolve_provider()
+    return chat_completion(api_key, model, prompt, provider=provider,
+                           max_tokens=1024 if provider == "openrouter" else max_tokens,
+                           temperature=temperature, lab_step=True)
+
+
 def generate_city(
     api_key: str,
     model: str,

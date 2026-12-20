@@ -535,6 +535,45 @@ class TestCityPdf:
 
 
 class TestAiProviders:
+    def test_lab_suggestions(self, client, db_conn, monkeypatch):
+        from unittest.mock import Mock
+        from app.services import ai_service
+
+        uid = db_conn.execute("""INSERT INTO app_user(username,email,password_hash,role,is_approved)
+            VALUES('suggest-test','suggest@example.invalid','unused','admin',true)
+            RETURNING user_id""").fetchone()["user_id"]
+        db_conn.commit()
+        with client.session_transaction() as session:
+            session["user_id"] = uid
+        monkeypatch.setattr(ai_service, "load_settings", lambda: {"api_key": "mock"})
+        response = Mock(status_code=200)
+        choice = {"message": {"content": "Iowa"}, "finish_reason": "stop"}
+        response.json.return_value = {"choices": [choice]}
+        post = Mock(return_value=response)
+        monkeypatch.setattr(ai_service.requests, "post", post)
+        data = dict(provider="openrouter", model="mock", country="États-Unis")
+        try:
+            for kind in ("region", "city", "country", "event", "person", "monument", "legend"):
+                post.reset_mock()
+                result = client.post("/ai-lab/suggest-" + kind, data=data).get_json()
+                assert result["success"] and result["reply"] == "Iowa", (kind, result)
+                post.assert_called_once()
+                payload = post.call_args.kwargs["json"]
+                assert payload["max_tokens"] == 1024 and payload["reasoning"]["effort"] == "low"
+                if kind == "region":
+                    assert "États-Unis" in payload["messages"][0]["content"]
+            choice["finish_reason"] = "length"
+            post.reset_mock()
+            result = client.post("/ai-lab/suggest-region", data=data).get_json()
+            assert not result["success"] and "1024" in result["error"]
+            post.assert_called_once()
+            client.post("/ai-lab/suggest-region", data=dict(data, provider="mammouth"))
+            payload = post.call_args.kwargs["json"]
+            assert payload["max_tokens"] == 50 and "reasoning" not in payload
+        finally:
+            db_conn.execute("DELETE FROM app_user WHERE user_id=%s", (uid,))
+            db_conn.commit()
+
     def test_openrouter_steps_in_lab_and_regeneration(self, client, db_conn, monkeypatch):
         from unittest.mock import Mock
         from app.services import ai_service

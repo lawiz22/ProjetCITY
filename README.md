@@ -83,6 +83,8 @@ Avec OpenRouter, AI Lab demande un effort de raisonnement réduit. Les plafonds 
 sortie sont de 8 000 jetons par étape pour les villes, régions et pays, y compris
 la régénération depuis la fiche et la création de régions depuis un pays.
 Le total déclaré inclut aussi la demande. Mammouth conserve ses propres plafonds.
+Les sept boutons « Suggérer » utilisent un plafond OpenRouter distinct de
+1 024 jetons, raisonnement réduit compris, sans réessai automatique.
 Une réponse vide ou tronquée ne valide pas l’étape.
 Dans AI Lab, le lancement des trois étapes s’arrête au premier échec sans réessai automatique.
 Les jetons déclarés par le fournisseur restent comptés même en cas d’échec.
