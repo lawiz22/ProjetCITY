@@ -18,7 +18,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700&family=Space+Grotesk:wght@400;500;700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
     {% block head_extra %}{% endblock %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}?v=61">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}?v=62">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.2.0"></script>
@@ -80,13 +80,16 @@
 
         <main class="main-panel">
             {% if translation_access or locale_options|length > 1 %}
-            <nav aria-label="Langues" style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap">
+            <nav aria-label="Langues" class="locale-switch">
                 {% for l in locale_options %}
-                <a hreflang="{{ l.code }}" href="{{ locale_link(l.code) }}" {% if g.locale == l.code %}aria-current="page"{% endif %}>{{ l.name }}{% if l.state == 'draft' %} · aperçu{% endif %}</a>
+                <a class="locale-choice" hreflang="{{ l.code }}" href="{{ locale_link(l.code) }}" {% if g.locale == l.code %}aria-current="page"{% endif %}>
+                    {% if g.locale == l.code %}<span aria-hidden="true">✓</span>{% endif %}
+                    <bdi lang="{{ l.code }}">{{ l.name }}</bdi>{% if l.code in preview_locales %}<small> · aperçu</small>{% endif %}
+                </a>
                 {% endfor %}
                 {% if translation_access %}
                 {% set kind_id = translation_target|default(('ui',0)) %}
-                <a href="{{ url_for('translations.index', kind=kind_id[0], ident=kind_id[1], lang=g.locale if g.locale != 'fr' else none) }}">Langues et traductions</a>
+                <a class="locale-manage" href="{{ url_for('translations.index', kind=kind_id[0], ident=kind_id[1], lang=g.locale if g.locale != 'fr' else none) }}">Langues et traductions</a>
                 {% endif %}
             </nav>
             {% endif %}

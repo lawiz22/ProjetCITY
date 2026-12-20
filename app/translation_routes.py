@@ -94,6 +94,9 @@ def install(app):
         if not template.name or not template.name.startswith("web/"):
             return
         context["locale_options"] = [l for l in tx.languages() if l["state"] == "active" or tx.can_edit(l["code"])]
+        context["locale_options"].sort(key=lambda item: item["code"] != g.locale)
+        draft_locales = {item["code"] for item in context["locale_options"] if item["state"] == "draft"}
+        context["preview_locales"] = draft_locales.copy()
         context["locale_direction"] = tx.language(g.locale).get("direction", "ltr")
         context["translation_access"] = tx.role() == "admin" or any(tx.can_edit(l["code"]) for l in tx.languages())
         if request.blueprint in ("translations", "jobs"):
@@ -110,8 +113,12 @@ def install(app):
                     ) pub WHERE action='approve'
                 """, target)
                 available = {"fr", *(row["lang"] for row in rows)}
-                if tx.can_edit("en"):
-                    context["english_sections"] = tx.sections("en", *target)
+                for code in draft_locales | ({"en"} if tx.can_edit("en") else set()):
+                    sections = tx.sections(code, *target)
+                    if code == "en":
+                        context["english_sections"] = sections
+                    if sections and all(row["live_status"] == "current" for row in sections):
+                        context["preview_locales"].discard(code)
                 g.translation_unpublished = g.locale not in available
                 if not g.preview and not g.translation_unpublished:
                     context["published_locales"] = [l["code"] for l in tx.languages()

@@ -79,6 +79,10 @@ python scripts\migrate_sqlite_to_postgres.py --pg-dsn "$env:PROJETCITY_DATABASE_
 
 ## Langues et traductions
 
+En haut de page, la langue affichée apparaît en premier, en gros avec une coche.
+Sur une fiche, la mention « aperçu » disparaît pour chaque langue en préparation
+dès que toutes les sections sont validées et à jour. Cela ne rend pas la langue publique.
+
 Au démarrage, les migrations PostgreSQL chargent `sql/translations.sql` et
 `sql/translation_jobs.sql`. Le français reste public aux adresses existantes.
 L’anglais (`/en/`) est initialement en préparation. Aucune traduction payante

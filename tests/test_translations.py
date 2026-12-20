@@ -33,6 +33,30 @@ def test_translation_center_and_preview(translator, app):
     assert anon.get("/zz/").status_code == 404
 
 
+def test_profile_language_selector(translator, app, monkeypatch):
+    from app.services import translations as tx
+    rows = [{"live_status": "current", "public": True}, {"live_status": "missing"}]
+    monkeypatch.setattr(tx, "sections", lambda *_: rows)
+
+    def selector(prefix):
+        response = translator.get(prefix + "/cities/montreal")
+        if prefix:
+            assert response.headers["X-Robots-Tag"] == "noindex"
+        return response.get_data(as_text=True).split('class="locale-switch">')[1].split("</nav>")[0]
+
+    assert "aperçu" in selector("/en")
+    rows[1].update(live_status="current", public=True)
+    for prefix, code in (("/en", "en"), ("", "fr")):
+        nav = selector(prefix)
+        assert "aperçu" not in nav and "preview" not in nav
+        first = nav.split("</a>")[0]
+        assert f'hreflang="{code}"' in first and 'aria-current="page"' in first
+        assert nav.count('aria-current="page"') == 1
+    rows[1]["live_status"] = "stale"
+    assert "aperçu" in selector("/en")
+    assert app.test_client().get("/en/cities/montreal").status_code == 302
+
+
 def test_city_preview_and_pdf(translator):
     page = translator.get("/en/cities/montreal")
     assert page.status_code == 200
