@@ -141,6 +141,7 @@ Schéma en étoile avec tables de faits et dimensions :
 | `PROJETCITY_ADMIN_PASSWORD` | Crée le compte admin initial s'il n'existe pas |
 | `DATABASE_URL` | Injecté par Railway (prioritaire sur `PROJETCITY_DATABASE_URL`) |
 | `RAILWAY_VOLUME_MOUNT_PATH` | Volume persistant pour `static/images` (photos) |
+| `PROJETCITY_CARTO_API_KEY` | Clé CARTO Basemaps (gratuite : https://carto.com/basemaps/apikey). Peut aussi être saisie dans Options ; sans clé, la carte utilise OpenStreetMap |
 
 ---
 

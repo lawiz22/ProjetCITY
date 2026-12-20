@@ -2685,7 +2685,16 @@ def city_map() -> str:
         map_payload=service.get_map_payload(filters),
         countries=filter_options["countries"],
         regions=filter_options["regions"],
+        carto_api_key=_carto_api_key(),
     )
+
+
+def _carto_api_key() -> str:
+    """CARTO Basemaps key: value saved in Options, else PROJETCITY_CARTO_API_KEY."""
+    from .services.app_state import load_json_setting
+
+    saved = str(load_json_setting("map_settings", {"carto_api_key": ""}).get("carto_api_key") or "").strip()
+    return saved or current_app.config.get("CARTO_API_KEY", "")
 
 
 @web.route("/map/data")
@@ -5349,6 +5358,8 @@ def options() -> str:
         providers=PROVIDERS,
         provider_settings=provider_settings,
         default_provider=get_default_provider(),
+        carto_api_key=load_json_setting("map_settings", {"carto_api_key": ""}).get("carto_api_key", ""),
+        carto_env_key=bool(current_app.config.get("CARTO_API_KEY")),
         countries=countries,
         dashboard_countries=dashboard_countries,
     )
@@ -5537,6 +5548,8 @@ def options_save() -> Response:
         save_provider_settings(settings, pid)
     if request.form.get("default_provider"):
         set_default_provider(request.form["default_provider"])
+    if "carto_api_key" in request.form:
+        save_json_setting("map_settings", {"carto_api_key": request.form.get("carto_api_key", "").strip()})
     available_countries = {option["value"] for option in _dashboard_country_options()}
     selected_countries = [
         country for country in request.form.getlist("dashboard_country")

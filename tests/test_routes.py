@@ -645,3 +645,27 @@ class TestAiProviders:
             )
             db_conn.execute("DELETE FROM app_user WHERE username = 'ai-providers'")
             db_conn.commit()
+    def test_carto_key_from_options_reaches_map(self, client, db_conn):
+        from werkzeug.security import generate_password_hash
+
+        try:
+            user_id = db_conn.execute(
+                """
+                INSERT INTO app_user (username, email, password_hash, role, is_approved)
+                VALUES ('carto-key', 'carto-key@example.com', %s, 'collaborateur', TRUE)
+                RETURNING user_id
+                """,
+                (generate_password_hash("test"),),
+            ).fetchone()["user_id"]
+            db_conn.commit()
+            with client.session_transaction() as session:
+                session["user_id"] = user_id
+
+            assert 'data-carto-key=""' in client.get("/map").get_data(as_text=True)
+            resp = client.post("/options/save", data={"carto_api_key": " carto-test-key "})
+            assert resp.status_code == 302
+            assert 'data-carto-key="carto-test-key"' in client.get("/map").get_data(as_text=True)
+        finally:
+            db_conn.execute("DELETE FROM app_setting WHERE setting_key IN ('map_settings', 'dashboard_settings')")
+            db_conn.execute("DELETE FROM app_user WHERE username = 'carto-key'")
+            db_conn.commit()

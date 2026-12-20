@@ -232,21 +232,30 @@
         }).setView([initLat, initLng], initZoom);
 
         /* ── Tile providers ──────────────────────────────────── */
+        /* CARTO Basemaps require a (free) key since 2026; without it tiles are watermarked. */
+        var cartoKey = (container.dataset.cartoKey || '').trim();
+        var CARTO_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>';
+        function cartoUrl(style) {
+            return 'https://basemaps.cartocdn.com/rastertiles/' + style + '/{z}/{x}/{y}.png?key=' + encodeURIComponent(cartoKey);
+        }
         var TILE_PROVIDERS = {
             'carto-voyager': {
-                url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-                options: { maxZoom: 19, subdomains: 'abcd', attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/">CARTO</a>' },
-                label: 'CARTO Voyager'
+                url: cartoUrl('voyager'),
+                options: { maxZoom: 19, attribution: CARTO_ATTRIBUTION },
+                label: 'CARTO Voyager',
+                needsKey: true
             },
             'carto-positron': {
-                url: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-                options: { maxZoom: 19, subdomains: 'abcd', attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/">CARTO</a>' },
-                label: 'CARTO Positron'
+                url: cartoUrl('light_all'),
+                options: { maxZoom: 19, attribution: CARTO_ATTRIBUTION },
+                label: 'CARTO Positron',
+                needsKey: true
             },
             'carto-dark': {
-                url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-                options: { maxZoom: 19, subdomains: 'abcd', attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/">CARTO</a>' },
-                label: 'CARTO Dark Matter'
+                url: cartoUrl('dark_all'),
+                options: { maxZoom: 19, attribution: CARTO_ATTRIBUTION },
+                label: 'CARTO Dark Matter',
+                needsKey: true
             },
             'osm': {
                 url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
@@ -285,8 +294,13 @@
         var currentOhmStyleKey = localStorage.getItem('ccs-ohm-style') || 'ohm-main';
         if (!OHM_STYLES[currentOhmStyleKey]) currentOhmStyleKey = 'ohm-main';
 
-        var currentTileKey = (savedView && savedView.tile) || localStorage.getItem('ccs-map-tile') || 'carto-voyager';
-        if (!TILE_PROVIDERS[currentTileKey]) currentTileKey = 'carto-voyager';
+        var DEFAULT_TILE_KEY = cartoKey ? 'carto-voyager' : 'osm';
+        function isTileAvailable(key) {
+            var p = TILE_PROVIDERS[key];
+            return !!p && !(p.needsKey && !cartoKey);
+        }
+        var currentTileKey = (savedView && savedView.tile) || localStorage.getItem('ccs-map-tile') || DEFAULT_TILE_KEY;
+        if (!isTileAvailable(currentTileKey)) currentTileKey = DEFAULT_TILE_KEY;
         var currentTileLayer = null;
         var currentMaplibreMap = null;
         var ohmMapReady = false;
@@ -348,6 +362,7 @@
         }
 
         function setTileLayer(key, ohmDate) {
+            if (!isTileAvailable(key)) key = DEFAULT_TILE_KEY;
             var provider = TILE_PROVIDERS[key];
             if (!provider) return;
             if (currentTileLayer) map.removeLayer(currentTileLayer);
@@ -398,6 +413,14 @@
         /* Set initial tile layer */
         var tileSelect = document.getElementById('map-tile-select');
         var ohmStyleSelect = document.getElementById('ohm-style-select');
+        if (tileSelect && !cartoKey) {
+            Array.prototype.forEach.call(tileSelect.options, function (opt) {
+                if (TILE_PROVIDERS[opt.value] && TILE_PROVIDERS[opt.value].needsKey) {
+                    opt.disabled = true;
+                    opt.textContent += ' (clé API requise — Options)';
+                }
+            });
+        }
         if (tileSelect) tileSelect.value = currentTileKey;
         if (ohmStyleSelect) ohmStyleSelect.value = currentOhmStyleKey;
 

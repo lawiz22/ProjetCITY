@@ -86,6 +86,17 @@
             </fieldset>
             {% endfor %}
 
+            <!-- Map basemaps -->
+            <fieldset class="opt-provider-block">
+                <legend>🗺️ Carte — CARTO Basemaps</legend>
+                <div class="opt-group">
+                    <label class="opt-label" for="opt-carto-api-key">Clé API CARTO</label>
+                    <p class="opt-hint">Requise pour les fonds CARTO (Voyager, Positron, Dark Matter). Gratuite, sans compte : <a href="https://carto.com/basemaps/apikey" target="_blank" rel="noopener">carto.com/basemaps/apikey</a>. Sans clé, la carte utilise OpenStreetMap.{% if carto_env_key %} Une clé est aussi définie par la variable <code>PROJETCITY_CARTO_API_KEY</code> (utilisée si ce champ est vide).{% endif %}</p>
+                    <input type="text" id="opt-carto-api-key" name="carto_api_key" class="opt-input opt-input-key"
+                           value="{{ carto_api_key }}" placeholder="Collez votre clé CARTO ici" autocomplete="off" spellcheck="false">
+                </div>
+            </fieldset>
+
             <!-- Buttons -->
             <div class="opt-actions">
                 <button type="submit" class="opt-btn opt-btn-save">💾 Enregistrer</button>

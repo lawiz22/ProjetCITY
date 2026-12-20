@@ -30,6 +30,10 @@ class Config:
         "1" if os.environ.get("RAILWAY_ENVIRONMENT") else "0",
     ) == "1"
 
+    # CARTO Basemaps key (free at https://carto.com/basemaps/apikey). The key set
+    # in Options takes precedence; this env var is the fallback.
+    CARTO_API_KEY = os.environ.get("PROJETCITY_CARTO_API_KEY", "").strip()
+
     ADMIN_PASSWORD = os.environ.get("PROJETCITY_ADMIN_PASSWORD", "")
     ADMIN_EMAIL = os.environ.get("PROJETCITY_ADMIN_EMAIL", "lawiz2222@gmail.com")
     ADMIN_USERNAME = os.environ.get("PROJETCITY_ADMIN_USERNAME", "admin")
