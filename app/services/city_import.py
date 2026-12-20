@@ -258,7 +258,14 @@ def parse_stats_text(text: str) -> dict[str, Any]:
         raise ValueError("Liste 'population' introuvable.")
     result["population"] = [int(p.strip()) for p in pop_match.group(1).split(",") if p.strip()]
 
-    result["years"], result["population"] = _align_years_population(result["years"], result["population"])
+    years, population = result["years"], result["population"]
+    if not years or len(years) != len(population):
+        raise ValueError(
+            f"Étape 1 : {len(years)} années et {len(population)} populations. "
+            "Indiquez une population par année documentée, dans le même ordre."
+        )
+    if any(a >= b for a, b in zip(years, years[1:])) or any(p < 0 for p in population):
+        raise ValueError("Étape 1 : années strictement croissantes et populations non négatives requises.")
 
     annotations: list[tuple] = []
     ann_match = re.search(r"annotations\s*=\s*\[(.+?)\]\s*$", text, re.DOTALL | re.MULTILINE)

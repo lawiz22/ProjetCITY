@@ -87,6 +87,12 @@ Le lancement des trois étapes s’arrête au premier échec sans réessai autom
 Les jetons déclarés par le fournisseur restent comptés même en cas d’échec.
 Utiliser le bouton de l’étape concernée pour ne pas repayer les autres.
 
+Dans **AI Lab → Ville**, **Coller mes résultats sans appel IA** ouvre les trois
+zones modifiables. Coller les résultats déjà obtenus, puis **Ajouter la ville**.
+Pour la population, conserver seulement les années documentées, en ordre croissant,
+avec une valeur par année. Aucun nombre fixe de décennies ni projection n’est requis.
+Une différence de longueur bloque l’import sans tronquer ni compléter les données.
+
 ## Langues et traductions
 
 En haut de page, la langue affichée apparaît en premier, en gros avec une coche.

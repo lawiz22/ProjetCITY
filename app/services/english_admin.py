@@ -1,6 +1,8 @@
 """Offline English suggestions for administration, settings and tools."""
 
 LABELS = {
+    "Coller mes résultats sans appel IA": "Paste my results without an AI request",
+    "Vérifiez CITY_NAME et indiquez une population par année.": "Check CITY_NAME and enter one population per year.",
     "La nouvelle langue reste en préparation. Aucun appel IA automatique.":
         "The new language stays in draft. No AI requests are sent automatically.",
     "Sens de lecture": "Reading direction", "Créer la langue": "Create language",

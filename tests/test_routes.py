@@ -535,6 +535,18 @@ class TestCityPdf:
 
 
 class TestAiProviders:
+    def test_city_population_requires_one_value_per_documented_year(self):
+        import pytest
+        from app.services.city_import import parse_stats_text
+
+        text = 'CITY_NAME = "Cedar Rapids, Iowa, États-Unis"\nyears = [1860, 1990, 2020]\n'
+        stats = parse_stats_text(text + 'population = [1830, 108854, 137710]')
+        assert stats["years"] == [1860, 1990, 2020]
+        assert stats["population"] == [1830, 108854, 137710]
+        for values in ([1830, 108854], [1830, 108854, 137710, 137710]):
+            with pytest.raises(ValueError, match="une population par année"):
+                parse_stats_text(text + f"population = {values}")
+
     def test_lab_openrouter_output_and_usage(self, app, monkeypatch):
         from unittest.mock import Mock
         from app.services import ai_service

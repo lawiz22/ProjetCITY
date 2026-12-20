@@ -82,6 +82,7 @@
             🦣 Générer les 3 étapes
         </button>
         <div id="generate-all-status" class="generate-all-status" style="display:none;"></div>
+        <button type="button" class="opt-btn opt-btn-test" id="city-paste-results">Coller mes résultats sans appel IA</button>
     </div>
 </section>
 
@@ -104,7 +105,8 @@
         </div>
         <div class="ai-lab-field" id="ai1-result-wrap" style="display:none;">
             <label class="opt-label">Résultat</label>
-            <textarea id="ai1-result" class="opt-input ai-lab-result" rows="20" readonly></textarea>
+            <textarea id="ai1-result" class="opt-input ai-lab-result" rows="20" spellcheck="false"></textarea>
+            <div id="city-population-status" role="status"></div>
             <button type="button" class="opt-btn opt-btn-test ai-copy-btn" id="ai1-copy" style="margin-top:.5rem;">📋 Copier</button>
         </div>
     </div>
@@ -129,7 +131,7 @@
         </div>
         <div class="ai-lab-field" id="ai2-result-wrap" style="display:none;">
             <label class="opt-label">Résultat</label>
-            <textarea id="ai2-result" class="opt-input ai-lab-result" rows="28" readonly></textarea>
+            <textarea id="ai2-result" class="opt-input ai-lab-result" rows="28"></textarea>
             <button type="button" class="opt-btn opt-btn-test ai-copy-btn" id="ai2-copy" style="margin-top:.5rem;">📋 Copier</button>
         </div>
     </div>
@@ -154,7 +156,7 @@
         </div>
         <div class="ai-lab-field" id="ai3-result-wrap" style="display:none;">
             <label class="opt-label">Résultat</label>
-            <textarea id="ai3-result" class="opt-input ai-lab-result" rows="35" readonly></textarea>
+            <textarea id="ai3-result" class="opt-input ai-lab-result" rows="35"></textarea>
             <button type="button" class="opt-btn opt-btn-test ai-copy-btn" id="ai3-copy" style="margin-top:.5rem;">📋 Copier</button>
         </div>
     </div>
@@ -1838,17 +1840,38 @@
             .then(function(d) { if (d.success) tokenEl.textContent = '0'; });
     });
 
+    function validateCityPopulation(text) {
+        var years = text.match(/\byears\s*=\s*\[([^\]]*)\]/);
+        var pops = text.match(/\bpopulation\s*=\s*\[([^\]]*)\]/);
+        var status = document.getElementById('city-population-status');
+        var count = function(match) {
+            return match ? match[1].split(',').filter(function(v) { return v.trim(); }).length : 0;
+        };
+        var n = count(years), m = count(pops);
+        var valid = n > 0 && n === m && /\bCITY_NAME\s*=\s*["'][^"']+["']/.test(text);
+        status.textContent = (valid ? '✓ ' : '⚠ ') + 'years: ' + n + ' · population: ' + m;
+        if (!valid) status.textContent += ' · ' + cityTr("Vérifiez CITY_NAME et indiquez une population par année.");
+        return valid;
+    }
+
+    document.getElementById('city-paste-results').addEventListener('click', function() {
+        [1, 2, 3].forEach(function(num) {
+            document.getElementById('ai' + num + '-result-wrap').style.display = '';
+        });
+        document.getElementById('ai1-result').focus();
+    });
+
     /* ---- Check if all 3 steps done ---- */
     function checkAllDone() {
         if (stepDone[1] && stepDone[2] && stepDone[3]) {
             var panel = document.getElementById('add-city-panel');
             panel.style.display = '';
             var city = cityInput.value.trim();
-            document.getElementById('add-city-info').textContent = 'Ville : ' + city;
             /* Check if city exists — use CITY_NAME from Step 1 result for accurate slug */
             var step1Text = document.getElementById('ai1-result').value || '';
             var cityNameMatch = step1Text.match(/CITY_NAME\s*=\s*["'](.+?)["']/);
             var slugSource = cityNameMatch ? cityNameMatch[1] : city;
+            document.getElementById('add-city-info').textContent = 'Ville : ' + slugSource;
             var slug = slugSource.normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
                 .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
             fetch('{{ url_for("web.add_city_check_slug") }}?slug=' + encodeURIComponent(slug))
@@ -1898,6 +1921,7 @@
         genBtn.disabled = true;
         genBtn.textContent = '⏳ Génération en cours…';
         resultWrap.style.display = '';
+        resultEl.readOnly = true;
         resultEl.value = 'Interrogation de ' + modelSelect.value + '…';
 
         var fd = new FormData();
@@ -1911,6 +1935,9 @@
                 genBtn.disabled = false;
                 genBtn.textContent = opts.label;
                 resultEl.value = readLabResult(data, opts.stripFences);
+                if (num === 1 && !validateCityPopulation(resultEl.value)) {
+                    throw new Error(document.getElementById('city-population-status').textContent);
+                }
                 stepDone[num] = true;
                 checkEl.classList.add('visible');
                 checkAllDone();
@@ -1919,9 +1946,11 @@
             .catch(function(err) {
                 genBtn.disabled = false;
                 genBtn.textContent = opts.label;
-                resultEl.value = '❌ ERREUR : ' + err.message;
+                if (num !== 1 || resultEl.value.startsWith('Interrogation de ')) {
+                    resultEl.value = '❌ ERREUR : ' + err.message;
+                }
                 throw err;
-            });
+            }).finally(function() { resultEl.readOnly = false; });
     }
 
     /* Step config registry */
@@ -1937,6 +1966,13 @@
     /* ---- Wire up individual step buttons ---- */
     [1, 2, 3].forEach(function(num) {
         var opts = stepOpts[num];
+        document.getElementById(opts.resultId).addEventListener('input', function() {
+            var text = this.value.trim();
+            stepDone[num] = num === 1 ? validateCityPopulation(text) : Boolean(text && !text.startsWith('❌'));
+            document.getElementById('step' + num + '-check').classList.toggle('visible', stepDone[num]);
+            document.getElementById('add-city-panel').style.display = 'none';
+            checkAllDone();
+        });
         document.getElementById(opts.genBtnId).addEventListener('click', function() {
             var city = cityInput.value.trim();
             if (!city) { alert('Entrez un nom de ville en haut.'); return; }
