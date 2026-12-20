@@ -61,9 +61,98 @@ def test_english_starter_is_manual_and_preserves_history(translator, db_conn, mo
     rows = db_conn.execute(query).fetchall()
     assert all(r["action"] == "ai" and r["tokens"] == 0 and r["agent"] for r in rows)
     assert any(r["source"] == "Villes" and r["target"] == "Cities" for r in rows)
-    assert b"Importer les propositions anglaises" not in translator.get(url).data
+    assert b'value="english_starter"' not in translator.get(url).data
     translator.post(url, data=form)
     assert len(db_conn.execute(query).fetchall()) == len(rows)
+
+
+def test_offline_passes_cover_public_interface_without_overwriting(translator, db_conn, monkeypatch):
+    from app.services import translations as tx
+    monkeypatch.setattr(tx.ai_service, "chat_completion", lambda *a, **k: pytest.fail("Paid call"))
+    url = "/translations/?lang=en&kind=ui"
+
+    def import_pass(action):
+        page = translator.get(url).get_data(as_text=True)
+        assert f'value="{action}"' in page
+        digest = re.search(r'name="preview" value="([a-f0-9]+)"', page)[1]
+        with translator.session_transaction() as session:
+            data = dict(csrf=session["translation_token"], lang="en", kind="ui", ident=0,
+                        action=action, preview=digest)
+        assert "status=pending" in translator.post(url, data=data).location
+        return data
+
+    import_pass("english_starter")
+    query = "SELECT section, id, action, agent, tokens FROM translation_revision WHERE lang='en' AND kind='ui'"
+    first = {r["section"]: r["id"] for r in db_conn.execute(query)}
+    second = import_pass("english_second")
+    translator.post(url, data=second)
+    rows = db_conn.execute(query).fetchall()
+    assert len(rows) == len({r["section"] for r in rows})
+    assert {r["section"]: r["id"] for r in rows if r["section"] in first} == first
+    assert all(r["action"] == "ai" and not r["tokens"] for r in rows)
+    assert any(r["section"] == "pdf.narrative" and r["agent"].endswith("v2") for r in rows)
+    with translator.application.test_request_context():
+        required = {key for key in tx.sources("ui", 0) if key.startswith(("pdf.", "web.dashboard."))}
+    assert required <= {r["section"] for r in rows}
+    assert b'value="english_second"' not in translator.get(url).data
+    third = import_pass("english_third")
+    translator.post(url, data=third)
+    complete = db_conn.execute(query).fetchall()
+    assert len(complete) == len({r["section"] for r in complete})
+    assert {r["id"] for r in rows} <= {r["id"] for r in complete}
+    assert all(r["action"] == "ai" and not r["tokens"] for r in complete)
+    with translator.application.test_request_context():
+        catalog = tx.sources("ui", 0)
+        public = {key for key in catalog if key.startswith(("web.map.", "web.gallery.", "web.cities.",
+                  "web.regions.", "web.countries.", "web.geo_coverage.", "web.reference_population.",
+                  "directory.", "city.overview")) or "_detail." in key}
+    assert public <= {r["section"] for r in complete}
+    assert b'value="english_third"' not in translator.get(url).data
+    fourth = import_pass("english_fourth")
+    translator.post(url, data=fourth)
+    final = db_conn.execute(query).fetchall()
+    assert len(final) == len(catalog)
+    assert {r["section"] for r in final} == set(catalog)
+    assert {r["id"] for r in complete} <= {r["id"] for r in final}
+    assert all(r["action"] == "ai" and not r["tokens"] for r in final)
+    page = translator.get(url).get_data(as_text=True)
+    assert 'value="english_fourth"' not in page
+    snapshot = re.search(r'name="snapshot" value="([a-f0-9]+)"', page)[1]
+    translator.post(url, data=dict(fourth, action="approve_all_ui", snapshot=snapshot))
+    with translator.application.test_request_context():
+        assert all(r["status"] == "current" for r in tx.sections("en", "ui", 0))
+    assert not db_conn.execute("SELECT 1 FROM translation_revision WHERE kind <> 'ui'").fetchone()
+
+
+def test_approve_all_ui_across_pages(translator, db_conn, monkeypatch):
+    from app.services import translations as tx
+    from app.services import english_starter
+
+    url = "/translations/?lang=en&kind=ui&status=pending&q=web.base"
+    with translator.session_transaction() as session:
+        session["translation_token"] = "test"
+        uid = session["user_id"]
+    form = dict(csrf="test", lang="en", kind="ui", ident=0, action="approve_all_ui")
+    with translator.application.test_request_context():
+        g.user = dict(user_id=uid, username="translation-test", role="admin", is_active=True, is_approved=True)
+        _, digest = english_starter.preview(tx.sections("en", "ui", 0))
+        count = english_starter.import_proposals(digest)
+    assert count > 500
+    page = translator.get(url).get_data(as_text=True)
+    assert f"Tout valider ({count})" in page
+    form["snapshot"] = re.search(r'name="snapshot" value="([a-f0-9]+)"', page)[1]
+    assert translator.post(url, data={**form, "kind": "city", "ident": 1}).status_code == 403
+    with monkeypatch.context() as patch:
+        patch.setattr(tx, "can_review", lambda _: False)
+        assert translator.post(url, data=form).status_code == 403
+    query = "SELECT * FROM translation_revision WHERE action='approve' AND actor_id=%s"
+    translator.post(url, data={**form, "snapshot": "expired"})
+    assert not db_conn.execute(query, (uid,)).fetchall()
+    translator.post(url, data=form)
+    rows = db_conn.execute(query, (uid,)).fetchall()
+    assert len(rows) == count
+    assert all(r["lang"] == "en" and r["kind"] == "ui" and r["parent_id"] for r in rows)
+    assert b"approve_all_ui" not in translator.get(url).data
 
 
 def test_translation_publication(app, translator, monkeypatch):

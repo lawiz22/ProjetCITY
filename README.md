@@ -90,12 +90,24 @@ n'est lancée au démarrage ni pendant la consultation.
 2. Pour l’anglais, un administrateur peut ouvrir **Interface et PDF → Première
    passe anglaise**, vérifier l’aperçu puis **Importer les propositions anglaises**.
    Ce catalogue local ne coûte aucun jeton et ne touche qu’aux clés sans historique.
-   L’import ne publie rien. Pour le reste, choisir **Traduire par lots** →
+   Une fois les clés de la première passe traitées, **Deuxième passe anglaise**
+   propose les libellés du tableau de bord, des commandes communes et des PDF.
+   Utiliser **Importer la deuxième passe** après avoir vérifié l’aperçu.
+   La **Troisième passe anglaise** couvre les libellés des annuaires, de la carte,
+   de la galerie, des écrans de couverture et des fiches, sans traduire les
+   contenus métier. La quatrième passe **④ Administration** complète AI Lab,
+   SQL Lab, les options et les écrans d’administration. Cliquer sur **Importer
+   les propositions anglaises**, puis relire avant de valider.
+   Chaque passe ignore les clés avec historique et nécessite
+   une validation humaine. Pour le reste, choisir **Traduire par lots** →
    **Interface et PDF**, puis un fournisseur et
    son modèle, vérifier l'aperçu avant de lancer. Garder la page ouverte.
    Les propositions sont enregistrées par groupe de clés. Fermer la page
    interrompt les nouvelles demandes, sans annuler celle déjà envoyée.
 3. Dans la file de révision, enregistrer les corrections **avant** de valider.
+   Dans **Interface et PDF**, déplier l’aperçu complet puis cliquer sur **Tout valider**
+   pour approuver toutes les propositions en attente de la langue choisie,
+   toutes pages et tous filtres confondus. Les fiches ne sont pas concernées.
    La validation publie la version enregistrée, pas le contenu non sauvegardé
    des champs. Seuls les administrateurs et réviseurs de la langue valident.
    L'activation publique exige un catalogue d'interface et PDF à jour.

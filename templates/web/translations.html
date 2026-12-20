@@ -35,8 +35,16 @@
   </nav>
   {% if starter %}
   <details>
-    <summary>Première passe anglaise · {{ starter|length }} propositions sans frais</summary>
+    <summary>{% if starter_action=='english_fourth' %}④ {{ tr('page.admin','Administration') }} ·{% elif starter_action=='english_third' %}Troisième passe anglaise ·{% elif starter_action=='english_second' %}Deuxième passe anglaise ·{% else %}Première passe anglaise ·{% endif %} {{ starter|length }} propositions sans frais</summary>
+    {% if starter_action=='english_fourth' %}
+    <p>{{ tr('page.ai','AI Lab') }} · {{ tr('page.sql','SQL Lab') }} · {{ tr('page.options','Options') }} · {{ tr('page.admin','Administration') }}</p>
+    {% elif starter_action=='english_third' %}
+    <p>Annuaires, carte, galerie et libellés des fiches. Aucun contenu de fiche ne sera modifié.</p>
+    {% elif starter_action=='english_second' %}
+    <p>Tableau de bord, commandes et rapports PDF. Seules les clés sans historique seront proposées.</p>
+    {% else %}
     <p>Menus et commandes communes, sans appel IA. Les clés ayant déjà un historique sont exclues. Chaque proposition restera à valider.</p>
+    {% endif %}
     <div style="max-height:22rem;overflow:auto">
       <table>
         <thead><tr><th>Clé</th><th>Français</th><th>Anglais</th></tr></thead>
@@ -47,7 +55,13 @@
     </div>
     <form method="post">{{ hidden() }}
       <input type="hidden" name="preview" value="{{ starter_digest }}">
-      <button name="action" value="english_starter">Importer les propositions anglaises</button>
+      {% if starter_action=='english_third' %}
+      <button name="action" value="english_third">Importer la troisième passe</button>
+      {% elif starter_action=='english_second' %}
+      <button name="action" value="english_second">Importer la deuxième passe</button>
+      {% else %}
+      <button name="action" value="{{ starter_action }}">Importer les propositions anglaises</button>
+      {% endif %}
     </form>
   </details>
   {% endif %}
@@ -85,6 +99,27 @@
   </details>
   <nav>{% for t,label in kinds.items() %}<a href="{{ url_for('translations.index',lang=lang,kind=t) }}">{{ label }}</a>{% endfor %}</nav>
   <h2>{{ kinds[kind] }} · {{ language.name }}</h2>
+  {% if review_all %}
+  <article>
+    <form method="post">{{ hidden() }}
+      <input type="hidden" name="snapshot" value="{{ review_snapshot }}">
+      <button name="action" value="approve_all_ui">Tout valider ({{ review_all|length }}) · {{ language.name }}</button>
+      <span>Toutes les pages, sans tenir compte des filtres. Interface et PDF uniquement.</span>
+    </form>
+    <details>
+      <summary>Voir toutes les propositions enregistrées avant validation</summary>
+      <div style="max-height:60vh;overflow:auto">
+        <table>
+          <thead><tr><th>Clé</th><th>Français</th><th>{{ language.name }}</th></tr></thead>
+          <tbody>{% for row in review_all %}
+            <tr><td><small>{{ row.key }}</small></td><td lang="fr">{{ row.source }}</td>
+              <td lang="{{ lang }}" dir="{{ language.direction }}">{{ row.last.target }}</td></tr>
+          {% endfor %}</tbody>
+        </table>
+      </div>
+    </details>
+  </article>
+  {% endif %}
   {% if kind!='ui' %}
   <form><input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="lang" value="{{ lang }}">
     <select name="ident">{% for id,label in choices %}<option value="{{ id }}" {% if ident==id %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>

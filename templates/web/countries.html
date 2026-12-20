@@ -243,7 +243,8 @@
         mirrors.forEach(function(m) { m.value = perPageSelect.value; });
 
         // Update counter
-        countSpan.textContent = sorted.length + ' pays';
+        countSpan.textContent = sorted.length + ' ' + (sorted.length === 1
+            ? {{ tr('directory.country', 'pays')|tojson }} : {{ tr('directory.countries', 'pays')|tojson }});
 
         // Update pager info & arrows
         var infoText = 'Page ' + currentPage + ' de ' + total;

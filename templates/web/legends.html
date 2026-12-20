@@ -214,7 +214,8 @@
         containerId: 'leg-dir-grid',
         itemSelector: '.event-card',
         countElId: 'leg-dir-count',
-        countSuffix: 'légende',
+        countSuffix: {{ tr('directory.legend', 'légende')|tojson }},
+        countSuffixPlural: {{ tr('directory.legends', 'légendes')|tojson }},
         mirrorClass: 'leg-per-page-mirror'
     });
     if (!pager) return;

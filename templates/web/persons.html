@@ -180,7 +180,8 @@
         containerId: 'per-dir-grid',
         itemSelector: '.event-card',
         countElId: 'per-dir-count',
-        countSuffix: 'personnage',
+        countSuffix: {{ tr('directory.person', 'personnage')|tojson }},
+        countSuffixPlural: {{ tr('directory.people', 'personnages')|tojson }},
         mirrorClass: 'per-per-page-mirror'
     });
     if (!pager) return;

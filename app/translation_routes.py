@@ -1,4 +1,6 @@
 from collections import Counter
+import hashlib
+import json
 import re
 import secrets
 from urllib.parse import quote, urlencode
@@ -165,6 +167,11 @@ def _configure(lang, action):
     return lang
 
 
+def _review_snapshot(lang: str, items: list[dict]) -> str:
+    versions = {r["key"]: r["version"] for r in items}
+    return hashlib.sha256(json.dumps([lang, versions], sort_keys=True).encode()).hexdigest()
+
+
 @translations.post("/")
 def update():
     form = request.form
@@ -175,10 +182,11 @@ def update():
             lang = _configure(lang, action)
         elif not tx.can_edit(lang):
             abort(403)
-        elif action == "english_starter":
+        elif action in english_starter.PASSES:
             if not (tx.role() == "admin" and lang == "en" and kind == "ui" and ident == 0):
                 abort(403)
-            count = english_starter.import_proposals(form["preview"])
+            _, importer = english_starter.PASSES[action]
+            count = importer(form["preview"])
             flash(f"{count} propositions importées. Aucune publication automatique.", "success")
             return redirect(url_for(".index", lang="en", kind="ui", status="pending"))
         elif action == "generate":
@@ -194,6 +202,16 @@ def update():
             tx.record(lang, kind, ident, action, {key: form["version"]},
                       {key: form.get("target", "")}, form.get("note", ""),
                       restore_id=form.get("restore_id", type=int))
+        elif action == "approve_all_ui":
+            if kind != "ui" or ident != 0 or not tx.can_review(lang):
+                abort(403)
+            pending = [r for r in tx.sections(lang, "ui", 0) if r["status"] == "pending"]
+            if not pending or form.get("snapshot") != _review_snapshot(lang, pending):
+                raise ValueError("La liste a changé. Vérifiez le nouvel aperçu avant de tout valider.")
+            tx.record(lang, "ui", 0, "approve", {r["key"]: r["version"] for r in pending},
+                      note="Validation globale de l’interface et des PDF")
+            flash(f"{len(pending)} propositions validées · {tx.language(lang)['name']}.", "success")
+            return redirect(url_for(".index", lang=lang, kind="ui"))
         elif action == "approve_page":
             keys, versions = form.getlist("key"), form.getlist("version")
             if len(keys) != len(versions) or (kind == "ui" and len(keys) > 25):
@@ -226,10 +244,16 @@ def index():
     choices = translation_content.candidates(kind, request.args.get("country", ""),
                                               request.args.get("region", "")) if kind != "ui" else []
     items = tx.sections(lang, kind, ident) if ident or kind == "ui" else []
-    starter, digest = [], ""
+    starter, digest, starter_action = [], "", ""
     if admin and lang == "en" and kind == "ui" and tx.can_edit(lang):
-        starter, digest = english_starter.preview(items)
+        for starter_action, (preview, _) in english_starter.PASSES.items():
+            starter, digest = preview(items)
+            if starter:
+                break
     counts = Counter(r["status"] for r in items)
+    review_all = []
+    if kind == "ui" and tx.can_review(lang):
+        review_all = [r for r in items if r["status"] == "pending"]
     status, query = request.args.get("status", ""), request.args.get("q", "").casefold()
     filtered = [r for r in items if (not status or r["status"] == status)
                 and query in (r["key"] + " " + r["source"]).casefold()]
@@ -253,4 +277,5 @@ def index():
         users=users, terms=tx.glossary(lang), choices=choices, queue=queue, items=visible,
         counts=counts, total=len(items), status=status, q=query, page=page, more=len(filtered)>page*25,
         history=history, reviewer=tx.can_review(lang), editable=tx.can_edit(lang),
-        starter=starter, starter_digest=digest)
+        starter=starter, starter_digest=digest, starter_action=starter_action, review_all=review_all,
+        review_snapshot=_review_snapshot(lang, review_all))

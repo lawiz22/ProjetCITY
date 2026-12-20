@@ -219,7 +219,8 @@
         containerId: 'dir-grid',
         itemSelector: '.city-card',
         countElId: 'dir-count',
-        countSuffix: 'ville',
+        countSuffix: {{ tr('directory.city', 'ville')|tojson }},
+        countSuffixPlural: {{ tr('directory.cities', 'villes')|tojson }},
         mirrorClass: 'city-per-page-mirror'
     });
     if (!pager) return;

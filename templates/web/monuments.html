@@ -186,7 +186,8 @@
         containerId: 'mon-dir-grid',
         itemSelector: '.event-card',
         countElId: 'mon-dir-count',
-        countSuffix: 'monument',
+        countSuffix: {{ tr('directory.monument', 'monument')|tojson }},
+        countSuffixPlural: {{ tr('directory.monuments', 'monuments')|tojson }},
         mirrorClass: 'mon-per-page-mirror'
     });
     if (!pager) return;

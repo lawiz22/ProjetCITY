@@ -88,7 +88,7 @@
 
     <div class="map-reading-strip">
         <div class="map-reading-text">
-            <p id="map-visible-summary" class="helper-text">{{ map_payload.mapped_count }} villes visibles.{% if map_payload.missing_count %} <span class="map-missing-warn">{{ map_payload.missing_count }} ville{{ 's' if map_payload.missing_count > 1 else '' }} sans coordonnées.</span>{% endif %}</p>
+            <p id="map-visible-summary" class="helper-text">{{ map_payload.mapped_count }} villes visibles.{% if map_payload.missing_count %} <span class="map-missing-warn">{{ map_payload.missing_count }} {{ tr('directory.cities','villes') if map_payload.missing_count > 1 else tr('directory.city','ville') }} sans coordonnées.</span>{% endif %}</p>
             <p id="map-provider-status" class="helper-text"></p>
         </div>
         <div class="map-legend">

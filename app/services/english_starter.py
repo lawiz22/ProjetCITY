@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 
-from . import translations as tx
+from . import english_admin, english_interface, english_public, translations as tx
 
 
 LABELS = {
@@ -83,12 +83,32 @@ LABELS = {
 
 
 def preview(items: list[dict]) -> tuple[list[dict], str]:
+    return _preview(items, LABELS)
+
+
+def second_preview(items: list[dict]) -> tuple[list[dict], str]:
+    return _preview(items, english_interface.LABELS)
+
+
+def third_preview(items: list[dict]) -> tuple[list[dict], str]:
+    return _preview(items, english_public.LABELS)
+
+
+def fourth_preview(items: list[dict]) -> tuple[list[dict], str]:
+    return _preview(items, english_admin.LABELS)
+
+
+def _preview(items: list[dict], labels: dict[str, str]) -> tuple[list[dict], str]:
     rows = []
     for item in items:
         source = item["source"]
-        if item["last"] or source not in LABELS:
+        if item["last"] or source not in labels:
             continue
-        target = LABELS[source]
+        target = labels[source]
+        if item["key"] == "directory.country":
+            target = "country"
+        if source == "Légende" and item["key"].startswith("web.ai_lab."):
+            target = "Legend"
         if source == "Pays" and not item["key"].startswith(("web.base.", "kind.", "pdf.")):
             target = "Country"
         rows.append(dict(key=item["key"], source=source, target=target, version=item["version"]))
@@ -97,10 +117,34 @@ def preview(items: list[dict]) -> tuple[list[dict], str]:
 
 
 def import_proposals(digest: str) -> int:
-    rows, current = preview(tx.sections("en", "ui", 0))
+    return _import(digest, LABELS, "Copilot · pack anglais v1")
+
+
+def import_second_pass(digest: str) -> int:
+    return _import(digest, english_interface.LABELS, "Copilot · pack anglais v2")
+
+
+def import_third_pass(digest: str) -> int:
+    return _import(digest, english_public.LABELS, "Copilot · pack anglais v3")
+
+
+def import_fourth_pass(digest: str) -> int:
+    return _import(digest, english_admin.LABELS, "Copilot · pack anglais v4")
+
+
+PASSES = {
+    "english_starter": (preview, import_proposals),
+    "english_second": (second_preview, import_second_pass),
+    "english_third": (third_preview, import_third_pass),
+    "english_fourth": (fourth_preview, import_fourth_pass),
+}
+
+
+def _import(digest: str, labels: dict[str, str], agent: str) -> int:
+    rows, current = _preview(tx.sections("en", "ui", 0), labels)
     if not rows or digest != current:
         raise ValueError("La sélection a changé. Consultez le nouvel aperçu avant l’import.")
     tx.record("en", "ui", 0, "ai", {r["key"]: r["version"] for r in rows},
               {r["key"]: r["target"] for r in rows}, note="Import manuel hors ligne",
-              origin={"agent": "Copilot · pack anglais v1", "provider": "hors ligne"})
+              origin={"agent": agent, "provider": "hors ligne"})
     return len(rows)

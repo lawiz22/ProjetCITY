@@ -216,7 +216,8 @@
         containerId: 'recent-list',
         itemSelector: '.recent-item',
         countElId: 'recent-count',
-        countSuffix: 'élément',
+        countSuffix: {{ tr('directory.item', 'élément')|tojson }},
+        countSuffixPlural: {{ tr('directory.items', 'éléments')|tojson }},
         mirrorClass: 'recent-per-page-mirror',
         scrollTarget: 'recent-list'
     });

@@ -64,10 +64,8 @@
             {% endif %}
         </div>
         <p class="city-narrative">
-            {{ city.city_name }} présente une évolution urbaine suivie sur {{ periods|length }} période{% if periods|length > 1 %}s{% endif %},
-            avec {{ annotations|length }} repère{% if annotations|length > 1 %}s historiques{% else %} historique{% endif %}
-            directement relié{% if annotations|length > 1 %}s{% endif %} à la courbe démographique. La lecture combinée du header,
-            de la courbe et de la timeline permet de passer du récit urbain aux chiffres sans rupture.
+            {{ tr('city.overview', 'Évolution de {city} : périodes étudiées : {periods} ; repères historiques : {notes}. Comparez la courbe démographique et la chronologie pour suivre la transformation de la ville.')
+               |replace('{periods}', periods|length)|replace('{notes}', annotations|length)|replace('{city}', city.city_name) }}
         </p>
         <div class="hero-stat-row">
             <div>

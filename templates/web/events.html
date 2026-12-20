@@ -182,7 +182,8 @@
         containerId: 'evt-dir-grid',
         itemSelector: '.event-card',
         countElId: 'evt-dir-count',
-        countSuffix: 'événement',
+        countSuffix: {{ tr('directory.event', 'événement')|tojson }},
+        countSuffixPlural: {{ tr('directory.events', 'événements')|tojson }},
         mirrorClass: 'evt-per-page-mirror'
     });
     if (!pager) return;

@@ -246,7 +246,7 @@
         mirrors.forEach(function(m) { m.value = perPageSelect.value; });
 
         var plural = sorted.length !== 1 ? 's' : '';
-        countSpan.textContent = sorted.length + ' région' + plural;
+        countSpan.textContent = sorted.length + ' ' + {{ tr('directory.region', 'région')|tojson }} + plural;
 
         var infoText = 'Page ' + currentPage + ' de ' + total;
         document.querySelectorAll('.dir-pager-info').forEach(function(el) { el.textContent = infoText; });
