@@ -96,13 +96,17 @@
             {% for warning in g.translation_warnings|unique %}
             <p role="status">{{ warning }} · <a href="{{ locale_link('fr') }}">Voir l’original</a></p>
             {% endfor %}
+            {% block hero_bar %}
             <header class="hero-bar">
                 {% block hero_title %}<h1>{{ page_title }}</h1>{% endblock %}
                 {% block hero_extras %}{% endblock %}
+                {% block panels_toggle %}
                 <button type="button" id="global-toggle-panels-btn"
                         class="global-panels-toggle"
                         title="Ouvrir ou fermer toutes les sections">▾ Tout fermer</button>
+                {% endblock %}
             </header>
+            {% endblock %}
 
             {% with messages = get_flashed_messages(with_categories=true) %}
             {% if messages %}
@@ -116,7 +120,7 @@
 
             {% if english_sections is defined %}
             {% from "web/_translation_status.html" import profile_status %}
-            <aside style="padding:.7rem 1rem;margin-bottom:1rem;border-left:4px solid #3296ab;background:#3296ab12">
+            <aside class="profile-translation-status">
                 {{ tr('profile.english','Anglais') }} · {{ profile_status(english_sections,'en') }}
                 <a style="margin-left:.75rem" href="{{ url_for('translations.index',kind=translation_target[0],ident=translation_target[1],lang='en') }}">Gérer la traduction →</a>
             </aside>

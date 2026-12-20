@@ -1,5 +1,6 @@
 {% extends 'web/base.html' %}
-{% block body_class %}detail-page{% endblock %}
+{% block body_class %}detail-page geo-detail{% endblock %}
+{% block hero_bar %}{% endblock %}
 {% from 'web/_refetch_photos.html' import refetch_button, refetch_script %}
 {% from 'web/_regen_panel.html' import ai_regen_panel %}
 {% from 'web/_ai_provider_picker.html' import ai_provider_picker %}
@@ -24,6 +25,7 @@
             {% if city_persons %}<a href="#city-persons">Personnages</a>{% endif %}
             {% if city_monuments %}<a href="#city-monuments">Monuments</a>{% endif %}
             <a href="#city-fiche">Fiche</a>
+            {{ self.panels_toggle() }}
         </nav>
         <div class="city-sticky-tools" data-guided-reader>
             <button type="button" class="city-sticky-tool" data-guided-reset aria-label="Vue complete" title="Vue complete">[]</button>
@@ -41,7 +43,7 @@
     <div class="city-header-overlay"></div>
     <article class="city-header-content">
         <p class="eyebrow">{{ city.country }} · {{ city.region }}</p>
-        <h2>{{ city.city_name }}</h2>
+        <h1>{{ city.city_name }}</h1>
         <div class="city-badge-strip">
             <span class="city-badge city-badge-trend city-badge-trend-{{ 'up' if city.trend_label == 'En croissance' else 'down' if city.trend_label == 'En décroissance' else 'stable' }}">{{ city.trend_label }}</span>
             <span class="city-badge">{{ annotations|length }} annotation{% if annotations|length > 1 %}s{% endif %}</span>
