@@ -148,9 +148,34 @@ def validate(source: str, target: str) -> None:
         raise ValueError(f"Nombre, lien, balise ou variable : attendu « {missing} », reçu « {added} ».")
 
 
-def validate_section(key: str, source: str, target: str) -> None:
-    validate(source, target)
-    if key.startswith(("period.", "fiche.")) and len(source.splitlines()) != len(target.splitlines()):
+_YEAR_RANGE = re.compile(r"\b(\d{4})\s*[-–—‑]\s*(\d{4})\b")
+_WAR_TITLE = re.compile(r"\bWar of (\d{4})\b", re.I)
+
+
+def _historical_comparison(source: str, target: str) -> str:
+    # “1812–1814: War of 1812” repeats the start year in the English name.
+    title = _WAR_TITLE.search(target)
+    if not title or not re.search(r"\bguerre\b", source, re.I):
+        return target
+    year = title[1]
+    ranges = set(_YEAR_RANGE.findall(source)) & set(_YEAR_RANGE.findall(target))
+    if not any(start == year for start, _ in ranges):
+        return target
+    comparison = target[:title.start(1)] + target[title.end(1):]
+    if Counter(_PROTECTED.findall(source)) == Counter(_PROTECTED.findall(comparison)):
+        return comparison
+    return target
+
+
+def validate_section(key: str, source: str, target: str, *, lang: str = "") -> None:
+    structured = key.startswith(("period.", "fiche."))
+    comparison = target
+    if structured and lang == "en" and isinstance(target, str) and _WAR_TITLE.search(target):
+        original, translated = source.splitlines(), target.splitlines()
+        if len(original) == len(translated):
+            comparison = "\n".join(_historical_comparison(fr, en) for fr, en in zip(original, translated))
+    validate(source, comparison)
+    if structured and len(source.splitlines()) != len(target.splitlines()):
         raise ValueError("Conservez les sauts de ligne de chaque section.")
 
 
@@ -194,7 +219,7 @@ def record(lang: str, kind: str, ident: int, action: str, expected: dict[str, st
         else:
             target = (targets or {}).get(key, "")
         if action not in ("reject", "withdraw"):
-            validate_section(key, source, target)
+            validate_section(key, source, target, lang=lang)
         meta = origin or {}
         rows.append((lang, kind, ident, key, source, target, action, parent,
                      g.user["user_id"], g.user["username"], note,
@@ -309,7 +334,7 @@ def generate_selected(lang: str, kind: str, ident: int, selected: dict, provider
                     failures[key] = "Section absente de la réponse IA."
                     continue
                 try:
-                    validate_section(key, source, data[key])
+                    validate_section(key, source, data[key], lang=lang)
                 except ValueError as exc:
                     failures[key] = str(exc)
                     continue

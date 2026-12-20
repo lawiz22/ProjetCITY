@@ -155,6 +155,19 @@ def test_approve_all_ui_across_pages(translator, db_conn, monkeypatch):
     assert b"approve_all_ui" not in translator.get(url).data
 
 
+def test_historical_title_repeats_start_year():
+    from app.services.translations import validate_section
+    key = "period.1800-1867.bullets"
+    source = "1812-1814 : Guerre anglo-américaine\n3 millions en 1867"
+    target = "1812–1814: War of 1812\n3 million in 1867"
+    validate_section(key, source, target, lang="en")
+    for invalid in (target.replace("1814", "1815"), target.replace("of 1812", "of 1814"),
+                    target.replace("War of", "Population:"), target.replace("3 million", "4 million"),
+                    target.replace(": War of 1812\n", "\nWar of 1812: ")):
+        with pytest.raises(ValueError):
+            validate_section(key, source, invalid, lang="en")
+
+
 def test_translation_json_wrappers():
     import json
     from app.services.translations import _translation_reply

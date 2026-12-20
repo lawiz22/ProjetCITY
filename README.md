@@ -124,6 +124,9 @@ n'est lancée au démarrage ni pendant la consultation.
    Sa progression, la requête et les erreurs s’affichent dans la section ouverte.
    Les réponses JSON entourées de balises Markdown sont acceptées ; les réponses
    incomplètes ou ambiguës ne sont pas validées automatiquement.
+   Dans les fiches et périodes en anglais, le contrôle des nombres accepte la répétition
+   de l’année initiale dans un nom comme « 1812–1814: War of 1812 » si le même
+   intervalle figure sur la ligne française. Le texte enregistré reste inchangé.
    **Tout valider** confirme les propositions de la fiche et de la langue choisies,
    même hors filtre, sauf si le français a changé depuis la proposition.
    Pour plusieurs fiches, filtrer les lots
