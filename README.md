@@ -115,7 +115,7 @@ n'est lancée au démarrage ni pendant la consultation.
    affiche les textes et le glossaire sans appel payant. **Traduire la fiche avec l’IA**
    traite les sections manquantes ou périmées sans recharger la page. Garder l’onglet
    ouvert : le suivi affiche la requête active, le modèle, la durée et les résultats.
-   Un crochet vert indique une proposition enregistrée, pas une validation humaine.
+   Jaune : proposition à réviser. Rouge : erreur. Vert : traduction validée et à jour.
    Les sections non conformes sont signalées sans annuler les autres. Relancer la fiche
    ignore les propositions déjà en attente. Déplier les propositions avant validation.
    **Tout déplier** et **Tout replier** agissent sur les sections affichées.

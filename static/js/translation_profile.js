@@ -131,7 +131,7 @@
                 const title = `${cityTr("Requête IA")} ${i + 1}/${preview.groups.length}`;
                 const start = Date.now();
                 const tick = () => {
-                    message.textContent = `⏳ ${title} · ${model} · ${Math.floor((Date.now() - start) / 1000)} s · ${saved ? '✅ ' : ''}${saved}/${progress.max} · ❌ ${failed}`;
+                    message.textContent = `⏳ ${title} · ${model} · ${Math.floor((Date.now() - start) / 1000)} s · 🟡 ${saved}/${progress.max} · ❌ ${failed}`;
                 };
                 tick();
                 timer = setInterval(tick, 1000);
@@ -147,12 +147,12 @@
                 active = null;
                 saved += result.count;
                 const line = document.createElement('div');
-                line.textContent = `${title} · ${result.count ? '✅' : '❌'} ${result.count}/${group.keys.length}`;
+                line.textContent = `${title} · ${result.count ? '🟡' : '❌'} ${result.count}/${group.keys.length}`;
                 log.prepend(line);
                 for (const key of group.keys) {
                     const reason = result.failures[key];
                     if (!reason) {
-                        mark(key, 'tx-ok', cityTr("✓ Enregistrée"));
+                        mark(key, 'tx-pending', cityTr("✓ Enregistrée"));
                         continue;
                     }
                     failed++;
@@ -166,14 +166,14 @@
                 progress.value = saved + failed;
             }
             panel.open = false;
-            message.className = failed ? 'tx-error' : 'tx-ok';
-            message.textContent = `${saved ? '✅ ' : ''}${saved}/${progress.max} · ❌ ${failed} · ` +
+            message.className = failed ? 'tx-error' : 'tx-pending';
+            message.textContent = `🟡 ${saved}/${progress.max} · ❌ ${failed} · ` +
                 cityTr("Propositions à réviser : {count}. Aucune publication automatique.", {count: saved});
         } catch (error) {
             clearInterval(timer);
             if (active) for (const key of active.keys) errors.set(key, error.message);
             message.className = 'tx-error';
-            message.textContent = `${saved ? `✅ ${saved} · ` : ''}⚠ ` + (error instanceof TypeError
+            message.textContent = `${saved ? `🟡 ${saved} · ` : ''}⚠ ` + (error instanceof TypeError
                 ? cityTr("Réponse incertaine. Vérifiez la fiche avant de réessayer.") : error.message);
         } finally {
             if (saved) {
