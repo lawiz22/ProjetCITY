@@ -21,33 +21,68 @@
         return data;
     }
 
-    async function refresh(partial) {
+    async function refresh(partial, keepFilters = false) {
         const url = new URL(location.href);
-        if (partial) url.searchParams.delete('status');
-        else url.searchParams.set('status', 'pending');
-        url.searchParams.delete('page');
-        url.searchParams.delete('q');
+        if (!keepFilters) {
+            if (partial) url.searchParams.delete('status');
+            else url.searchParams.set('status', 'pending');
+            url.searchParams.delete('page');
+            url.searchParams.delete('q');
+        }
         const response = await fetch(url, {cache: 'no-store'});
         const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
         const ids = ['tx-status', 'tx-actions', 'tx-results'];
         if (!response.ok || !ids.every(id => doc.getElementById(id))) {
-            throw new Error(cityTr("Propositions enregistrées. Actualisez la fiche pour les voir."));
+            throw new Error(cityTr("Impossible de mettre à jour l’affichage. Actualisez la fiche."));
         }
+        const opened = new Set([...root.querySelectorAll('.tx-section[open]')].map(row => row.dataset.key));
+        for (const row of doc.querySelectorAll('.tx-section')) row.open = opened.has(row.dataset.key);
         for (const id of ids) document.getElementById(id).replaceWith(doc.getElementById(id));
         history.replaceState(history.state, '', url);
     }
 
-    async function run(form, previewOnly) {
+    function hasEdits() {
+        return [...root.querySelectorAll('#tx-results textarea, #tx-results input[name=note]')]
+            .some(field => field.value !== field.defaultValue);
+    }
+
+    async function approve(form, action) {
+        if (busy) return;
+        if (hasEdits()) {
+            alert(cityTr("Enregistrez vos modifications avant de valider."));
+            return;
+        }
+        if (action === 'approve_profile' && !confirm(cityTr("Valider toutes les propositions indiquées pour cette fiche, même celles masquées ?"))) return;
+        busy = true;
+        const body = new FormData(form);
+        body.set('action', action);
+        const controls = root.querySelectorAll('.tx-generate button, #tx-results form[method=post] :is(button,textarea,input[name=note])');
+        controls.forEach(control => control.disabled = true);
+        try {
+            await post(body, 'review');
+            await refresh(true, action === 'approve');
+            message.className = 'tx-ok';
+            message.textContent = cityTr("Validation enregistrée.");
+        } catch (error) {
+            message.className = 'tx-error';
+            message.textContent = error.message;
+            feedback.scrollIntoView({block: 'nearest'});
+        } finally {
+            controls.forEach(control => control.disabled = false);
+            busy = false;
+        }
+    }
+
+    async function run(form, previewOnly, action = 'generate_fiche') {
         if (busy) return;
         feedback.scrollIntoView({block: 'nearest'});
-        if (!previewOnly && [...root.querySelectorAll('#tx-results textarea, input[name=note]')]
-            .some(field => field.value !== field.defaultValue)) {
+        if (!previewOnly && hasEdits()) {
             message.textContent = cityTr("Enregistrez vos modifications avant de traduire.");
             return;
         }
         busy = true;
         const body = new FormData(form);
-        body.set('action', form.querySelector('button[name=action]').value);
+        body.set('action', action);
         const controls = root.querySelectorAll('.tx-generate button, #tx-results form[method=post] :is(button,textarea,input[name=note]), .ai-picker select:not(:disabled)');
         controls.forEach(control => control.disabled = true);
         message.textContent = cityTr("Préparation de la requête…");
@@ -143,7 +178,7 @@
         } finally {
             if (saved) {
                 try {
-                    await refresh(errors.size > 0);
+                    await refresh(errors.size > 0, action === 'retry_section');
                 } catch (error) {
                     message.className = 'tx-error';
                     message.textContent += ' · ' + cityTr("Propositions enregistrées. Actualisez la fiche pour les voir.");
@@ -161,12 +196,22 @@
     }
 
     root.addEventListener('click', event => {
+        const toggle = event.target.closest('[data-expand]');
+        if (toggle) {
+            for (const row of root.querySelectorAll('.tx-section')) row.open = toggle.dataset.expand === 'yes';
+        }
         const button = event.target.closest('[data-preview]');
         if (button) run(button.form, true);
     });
     root.addEventListener('submit', event => {
-        if (!['generate', 'generate_fiche'].includes(event.submitter?.value)) return;
+        const action = event.submitter?.value;
+        if (['approve', 'approve_profile'].includes(action)) {
+            event.preventDefault();
+            approve(event.target, action);
+            return;
+        }
+        if (!['generate', 'generate_fiche', 'retry_section'].includes(action)) return;
         event.preventDefault();
-        run(event.target, false);
+        run(event.target, false, action);
     });
 })();

@@ -25,7 +25,14 @@
 .tx .pair {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:1rem}
 .tx .pair p {white-space:pre-wrap}
 .tx>* {min-width:0}
-.tx .tx-section {border-top:1px solid #8598aa66;padding:.65rem 0}
+.tx .tx-row {border-top:1px solid #8598aa66;padding:.5rem 0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.6rem}
+.tx .tx-row form.tx-quick,.tx .tx-tools form {margin:0;gap:.4rem}
+.tx .tx-row .tx-quick {align-self:start;justify-content:flex-end}
+.tx .tx-row .tx-quick button,.tx .tx-tools button {width:auto;padding:.4rem .7rem}
+.tx .tx-section summary {padding:.35rem 0}
+.tx .tx-tools {display:flex;flex-wrap:wrap;gap:.6rem;padding:.7rem 0;align-items:center}
+.tx .tx-quick button[value=approve],.tx .tx-tools button[value=approve_profile] {background:#096339}
+@media(max-width:750px){.tx .tx-row {grid-template-columns:minmax(0,1fr)}}
 .tx .tx-section summary {font-weight:500}
 .tx .tx-section article {margin-top:.6rem}
 .tx pre {white-space:pre-wrap;overflow:auto;max-height:16rem;overflow-wrap:anywhere}
@@ -169,6 +176,19 @@
   {% endif %}
   {% if total %}
   <div id="tx-results">
+  {% if ident %}
+  <div class="tx-tools">
+    <button type="button" data-expand="yes">Tout déplier</button>
+    <button type="button" data-expand="no">Tout replier</button>
+    {% if profile_pending %}
+    <form method="post">{{ hidden() }}
+      <input type="hidden" name="snapshot" value="{{ profile_snapshot }}">
+      <button name="action" value="approve_profile">{{ tr('profile.approve','Tout valider') }} ({{ profile_pending|length }})</button>
+      <small>Toute la fiche, même les sections masquées par les filtres.</small>
+    </form>
+    {% endif %}
+  </div>
+  {% endif %}
   {% if ident %}<details {% if status or q %}open{% endif %}><summary>Filtrer les sections</summary>{% endif %}
   <form>
     <input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="lang" value="{{ lang }}"><input type="hidden" name="ident" value="{{ ident }}">
@@ -181,6 +201,7 @@
   {% if ident %}</details>{% elif editable %}{{ ai_provider_picker() }}{% endif %}
   {% for row in items %}
   {% if ident %}
+  <div class="tx-row">
   <details class="tx-section" data-key="{{ row.key }}">
     {% set saved = row.status in ('pending','current') %}
     <summary><strong class="{{ 'tx-ok' if saved else '' }}">{{ '✓ ' if saved else '' }}{{ statuses[row.status] }}</strong> · {{ row.source|truncate(72,true) }}</summary>
@@ -228,15 +249,26 @@
     </details>
     {% endif %}
   </article>
-  {% if ident %}</details>{% endif %}
+  {% if ident %}
+  </details>
+  {% if editable %}
+  <form method="post" class="tx-quick">{{ hidden() }}{{ revision(row) }}
+    {% if reviewer and row.status=='pending' and row.last.source==row.source %}
+    <button name="action" value="approve">Valider</button>
+    {% endif %}
+    <button name="action" value="retry_section">Reprendre avec l’IA</button>
+  </form>
+  {% endif %}
+  </div>
+  {% endif %}
   {% endfor %}
   {% set pending=items|selectattr('status','equalto','pending')|list %}
-  {% if reviewer and pending %}
+  {% if not ident and reviewer and pending %}
   <form method="post">{{ hidden() }}{% for row in pending %}{{ revision(row) }}{% endfor %}
     <button name="action" value="approve_page">Valider les propositions enregistrées affichées ({{ pending|length }})</button>
   </form>
   {% endif %}
-  <nav>{% if page>1 %}<a href="{{ link(page-1) }}">← Précédent</a>{% endif %} {{ page }} {% if more %}<a href="{{ link(page+1) }}">Suivant →</a>{% endif %}</nav>
+  {% if not ident %}<nav>{% if page>1 %}<a href="{{ link(page-1) }}">← Précédent</a>{% endif %} {{ page }} {% if more %}<a href="{{ link(page+1) }}">Suivant →</a>{% endif %}</nav>{% endif %}
   </div>
   {% elif not ident %}<p>Aucune section à afficher.</p>{% endif %}
 </div>

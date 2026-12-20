@@ -118,6 +118,11 @@ n'est lancée au démarrage ni pendant la consultation.
    Un crochet vert indique une proposition enregistrée, pas une validation humaine.
    Les sections non conformes sont signalées sans annuler les autres. Relancer la fiche
    ignore les propositions déjà en attente. Déplier les propositions avant validation.
+   **Tout déplier** et **Tout replier** agissent sur les sections affichées.
+   **Valider** et **Reprendre avec l’IA** restent accessibles sur chaque ligne concernée.
+   La reprise cible une seule section, conserve l’historique et ne publie rien.
+   **Tout valider** confirme les propositions de la fiche et de la langue choisies,
+   même hors filtre, sauf si le français a changé depuis la proposition.
    Pour plusieurs fiches, filtrer les lots
    par pays et région (25 fiches par défaut, maximum 100). Les lots
    ne publient rien. Reprendre depuis l'historique avec le même compte et

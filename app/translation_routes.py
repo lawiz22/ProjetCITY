@@ -174,6 +174,10 @@ def _review_snapshot(lang: str, items: list[dict]) -> str:
     return hashlib.sha256(json.dumps([lang, versions], sort_keys=True).encode()).hexdigest()
 
 
+def _reviewable(items: list[dict]) -> list[dict]:
+    return [row for row in items if row["status"] == "pending" and row["source"] == row["last"]["source"]]
+
+
 @translations.post("/")
 def update():
     form = request.form
@@ -191,9 +195,16 @@ def update():
             count = importer(form["preview"])
             flash(f"{count} propositions importées. Aucune publication automatique.", "success")
             return redirect(url_for(".index", lang="en", kind="ui", status="pending"))
-        elif action == "generate" or (action == "generate_fiche" and kind != "ui"):
-            keys = [form["key"]] if action == "generate" else None
-            selected = tx.select_sections(lang, kind, ident, keys)
+        elif action == "generate" or (action in ("generate_fiche", "retry_section") and kind != "ui"):
+            if action == "retry_section":
+                key = form["key"]
+                selected = {r["key"]: r for r in tx.sections(lang, kind, ident)
+                            if r["key"] == key and r["version"] == form["version"]}
+                if not selected:
+                    raise ValueError("La section a changé. Actualisez la fiche avant de reprendre.")
+            else:
+                keys = [form["key"]] if action == "generate" else None
+                selected = tx.select_sections(lang, kind, ident, keys)
             asynchronous = form.get("phase") == "send"
             if asynchronous and "section" in form:
                 subset = form.getlist("section")
@@ -217,6 +228,14 @@ def update():
             tx.record(lang, kind, ident, action, {key: form["version"]},
                       {key: form.get("target", "")}, form.get("note", ""),
                       restore_id=form.get("restore_id", type=int))
+        elif action == "approve_profile":
+            if kind == "ui" or ident <= 0 or not tx.can_review(lang):
+                abort(403)
+            pending = _reviewable(tx.sections(lang, kind, ident))
+            if not pending or form.get("snapshot") != _review_snapshot(lang, pending):
+                raise ValueError("Les propositions ont changé. Actualisez la fiche avant de valider.")
+            tx.record(lang, kind, ident, "approve", {r["key"]: r["version"] for r in pending},
+                      note="Validation globale de la fiche")
         elif action == "approve_all_ui":
             if kind != "ui" or ident != 0 or not tx.can_review(lang):
                 abort(403)
@@ -234,10 +253,12 @@ def update():
             tx.record(lang, kind, ident, "approve", dict(zip(keys, versions)))
         else:
             abort(400)
+        if form.get("phase") == "review" and action in ("approve", "approve_profile"):
+            return {"saved": True}
         flash("Modifications enregistrées.", "success")
     except (ValueError, PermissionError, TimeoutError) as exc:
         get_db().rollback()
-        if form.get("phase") in ("preview", "send"):
+        if form.get("phase") in ("preview", "send", "review"):
             return {"error": str(exc)}, 400
         flash(str(exc), "error")
     return redirect(url_for(".index", lang=lang, kind=kind, ident=ident,
@@ -274,8 +295,9 @@ def index():
     status, query = request.args.get("status", ""), request.args.get("q", "").casefold()
     filtered = [r for r in items if (not status or r["status"] == status)
                 and query in (r["key"] + " " + r["source"]).casefold()]
-    page = max(1, request.args.get("page", 1, type=int))
-    visible = filtered[(page-1)*25:page*25]
+    profile_pending = _reviewable(items) if ident and tx.can_review(lang) else []
+    page = 1 if ident else max(1, request.args.get("page", 1, type=int))
+    visible = filtered if ident else filtered[(page-1)*25:page*25]
     db = get_db()
     history = {}
     for row in db.execute("""SELECT * FROM translation_revision WHERE lang=? AND kind=?
@@ -293,7 +315,8 @@ def index():
         options=options, language=tx.language(lang), lang=lang, kind=kind, ident=ident, kinds=tx.KINDS,
         users=users, terms=tx.glossary(lang), choices=choices, queue=queue, items=visible,
         counts=counts, total=len(items), sections=items, profile_name=dict(choices).get(ident),
-        status=status, q=query, page=page, more=len(filtered)>page*25,
+        status=status, q=query, page=page, more=not ident and len(filtered)>page*25,
+        profile_pending=profile_pending, profile_snapshot=_review_snapshot(lang, profile_pending),
         history=history, reviewer=tx.can_review(lang), editable=tx.can_edit(lang),
         starter=starter, starter_digest=digest, starter_action=starter_action, review_all=review_all,
         review_snapshot=_review_snapshot(lang, review_all))

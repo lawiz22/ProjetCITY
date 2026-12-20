@@ -230,6 +230,47 @@ def test_partial_profile_keeps_valid_sections_across_requests(translator, monkey
     assert "✓ À réviser" in html and "Aucune traduction validée" in html
 
 
+def test_profile_retry_and_filtered_approval(translator, db_conn, monkeypatch):
+    import hashlib
+    from app.services import translations as tx
+    texts = {f"fiche.{i}": f"Texte {i}" for i in range(30)}
+    monkeypatch.setattr(tx, "sources", lambda *_: texts)
+    monkeypatch.setattr(tx.ai_service, "load_provider_settings", lambda *_: {"api_key": "mock"})
+    monkeypatch.setattr(tx.ai_service, "chat_completion", lambda *args, **kwargs: {
+        "success": True, "reply": '{"fiche.0":"New text 0"}'})
+    url = "/translations/?kind=city&ident=1&lang=en"
+    translator.get(url)
+    with translator.session_transaction() as session:
+        base = dict(csrf=session["translation_token"], lang="en", kind="city", ident=1)
+    for key, text in texts.items():
+        version = "0:" + hashlib.sha256(text.encode()).hexdigest()
+        translator.post(url, data=dict(base, action="edit", key=key, version=version,
+                                       target=text.replace("Texte", "Text")))
+    texts["fiche.29"] = "Texte modifié 29"
+    html = translator.get(url).get_data(as_text=True)
+    assert html.count('value="retry_section"') == 30
+    version = re.search(r'name="version" value="([^"]+)"', html)[1]
+    snapshot = re.search(r'name="snapshot" value="([^"]+)"', html)[1]
+    retry = dict(base, action="retry_section", key="fiche.0", version=version,
+                 provider="openrouter", model="simulation")
+    preview = translator.post(url, data=dict(retry, phase="preview")).get_json()
+    assert list(preview["labels"]) == ["fiche.0"]
+    retry.update(phase="send", digest=preview["digest"])
+    assert translator.post(url, data=retry).get_json()["count"] == 1
+    assert translator.post(url, data=retry).status_code == 400
+    review = dict(base, phase="review", action="approve_profile", snapshot=snapshot)
+    assert translator.post(url, data=review).status_code == 400
+    filtered = url + "&q=fiche.28"
+    html = translator.get(filtered).get_data(as_text=True)
+    review["snapshot"] = re.search(r'name="snapshot" value="([^"]+)"', html)[1]
+    assert translator.post(filtered, data=review).get_json()["saved"]
+    approved = db_conn.execute("""SELECT section,target FROM translation_revision
+        WHERE kind='city' AND ident=1 AND lang='en' AND action='approve'""").fetchall()
+    assert len(approved) == 29
+    assert not any(r["section"] == "fiche.29" for r in approved)
+    assert any(r["target"] == "New text 0" for r in approved)
+
+
 def test_translation_publication(app, translator, monkeypatch):
     from app.services import translations as tx
     texts = {"title": "Bonjour 2020"}

@@ -1,6 +1,14 @@
 """Offline English suggestions for administration, settings and tools."""
 
 LABELS = {
+    "Tout déplier": "Expand all", "Tout replier": "Collapse all", "Tout valider": "Approve all",
+    "Valider": "Approve", "Reprendre avec l’IA": "Retry with AI",
+    "Toute la fiche, même les sections masquées par les filtres.": "Entire profile, including filtered-out sections.",
+    "Valider toutes les propositions indiquées pour cette fiche, même celles masquées ?":
+        "Approve all indicated suggestions for this profile, including hidden ones?",
+    "Enregistrez vos modifications avant de valider.": "Save your edits before approving.",
+    "Validation enregistrée.": "Approval saved.",
+    "Impossible de mettre à jour l’affichage. Actualisez la fiche.": "Unable to update the display. Refresh the profile.",
     "⏳ En cours": "⏳ In progress", "✓ Enregistrée": "✓ Saved", "✗ Échec": "✗ Failed",
     "Aucun texte à traduire": "No text to translate",
     "Aucune traduction anglaise": "No English translation",
