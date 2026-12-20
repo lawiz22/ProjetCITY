@@ -431,6 +431,61 @@ class TestCityDirectory:
         assert resp.status_code == 200
 
 
+class TestPhotoSearch:
+    def test_annotation_keeps_place_when_relaxing_year(self, monkeypatch):
+        from app.services import photo_search
+
+        queries = []
+        def search(query):
+            queries.append(query)
+            return []
+
+        monkeypatch.setattr(photo_search, "_openverse", search)
+        photo_search.geographic_images("Tacoma", label="Port de Tacoma (1918)", source="openverse")
+        assert queries == ["Tacoma port 1918", "Tacoma port"]
+
+    def test_tacoma_combines_sources_and_filters_licenses(self, monkeypatch):
+        from app.services import photo_search
+
+        def lookup(url, **params):
+            if "openverse" in url:
+                return {"results": [dict(url=f"https://example.org/{code}.jpg", license=code,
+                                         foreign_landing_url="https://example.org/photo", source="flickr")
+                                    for code in ("cc0", "pdm", "by", "by-nc", None)]}
+            if "wikipedia" in url:
+                assert params["titles"] == "Tacoma, Washington"
+                assert params["redirects"] == 1
+            return {"query": {"pages": {"1": {"title": "File:Tacoma.jpg", "imageinfo": [
+                {"url": f"https://upload.wikimedia.org/Tacoma.jpg?utm_source={urlsplit(url).hostname}",
+                 "width": 900, "height": 700, "descriptionurl": "https://commons.wikimedia.org/wiki/File:Tacoma.jpg"}
+            ]}}}}
+
+        from urllib.parse import urlsplit
+        monkeypatch.setattr(photo_search, "_get", lookup)
+        result = photo_search.geographic_images("Tacoma", "Washington", "États-Unis")
+        assert not result["unavailable"]
+        assert result["images"][0]["providers"] == ["wikipedia", "commons"]
+        assert [i["license"] for i in result["images"][1:]] == ["cc0", "pdm"]
+
+    def test_manual_search_keeps_other_sources_when_commons_fails(self, client, monkeypatch):
+        from app.services import photo_search
+
+        def lookup(url, **params):
+            if "commons" in url:
+                raise ValueError("busy")
+            if "openverse" in url:
+                return {"results": [dict(url="https://example.org/harbour.jpg", license="cc0",
+                                         foreign_landing_url="https://example.org/photo",
+                                         source="flickr", title=params["q"])]}
+            return {}
+
+        monkeypatch.setattr(photo_search, "_get", lookup)
+        for root in ("cities/tacoma", "regions/washington", "countries/canada"):
+            data = client.get(f"/{root}/annotations/manual-search?q=Tacoma+harbour").get_json()
+            assert data["unavailable"] == ["commons"]
+            assert data["images"][0]["title"] == "Tacoma harbour"
+
+
 class TestCityDetail:
     def test_existing_city(self, client):
         resp = client.get("/cities/montreal")

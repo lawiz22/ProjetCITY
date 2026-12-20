@@ -1,0 +1,12 @@
+<form id="photo-query">
+    <input type="search" maxlength="160" aria-label="{{ tr('photo.query','Recherche libre') }}"
+           placeholder="{{ tr('photo.query','Recherche libre') }}">
+    <button type="submit" class="secondary-button">{{ tr('photo.search','Rechercher') }}</button>
+</form>
+<div class="photo-search-tabs">
+    <button type="button" class="photo-search-tab active" data-tab="all">{{ tr('photo.all','Toutes les sources') }}</button>
+    <button type="button" class="photo-search-tab" data-tab="wikipedia">Wikipedia</button>
+    <button type="button" class="photo-search-tab" data-tab="commons">Wikimedia Commons</button>
+    <button type="button" class="photo-search-tab" data-tab="openverse">Openverse · CC0 / PDM</button>
+</div>
+<script src="{{ url_for('static', filename='js/geo_photos.js') }}"></script>

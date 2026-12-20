@@ -203,10 +203,7 @@
             <h3>🔍 Recherche de photos — {{ region.region_name }}</h3>
             <button type="button" class="photo-search-modal-close">&times;</button>
         </div>
-        <div class="photo-search-tabs">
-            <button type="button" class="photo-search-tab active" data-tab="wikipedia">📖 Wikipedia</button>
-            <button type="button" class="photo-search-tab" data-tab="commons">🖼️ Wikimedia Commons</button>
-        </div>
+        {% include 'web/_photo_sources.html' %}
         <div class="photo-search-modal-body">
             <p class="helper-text" id="photo-search-status">Recherche en cours…</p>
             <div class="photo-search-grid" id="photo-search-grid"></div>
@@ -538,102 +535,8 @@
     var modal = document.getElementById('photo-search-modal');
     if (!searchBtn || !modal) return;
 
-    var backdrop = modal.querySelector('.photo-search-modal-backdrop');
-    var closeBtn = modal.querySelector('.photo-search-modal-close');
-    var grid = document.getElementById('photo-search-grid');
-    var status = document.getElementById('photo-search-status');
-    var countSpan = document.getElementById('photo-search-selected-count');
-    var importBtn = document.getElementById('photo-search-import-btn');
-    var tabs = modal.querySelectorAll('.photo-search-tab');
     var slug = searchBtn.dataset.regionSlug;
-    var selected = {};
-    var activeTab = 'wikipedia';
-    var cache = {};
-
-    var tabEndpoints = {
-        wikipedia: '/regions/' + encodeURIComponent(slug) + '/photos/search',
-        commons: '/regions/' + encodeURIComponent(slug) + '/photos/search-commons'
-    };
-
-    function renderImages(images) {
-        grid.innerHTML = '';
-        if (!images || images.length === 0) {
-            status.textContent = 'Aucune image trouvée.';
-            return;
-        }
-        status.textContent = images.length + ' image(s) trouvée(s) — cliquez pour sélectionner.';
-        images.forEach(function(img) {
-            var card = document.createElement('div');
-            card.className = 'photo-search-card';
-            if (selected[img.url]) card.className += ' photo-search-selected';
-            var imgTitle = (img.title || '').replace('File:', '').replace(/_/g, ' ');
-            var imgDesc = (img.description || '').replace(/</g, '&lt;');
-            var captionText = imgDesc || imgTitle.replace(/</g, '&lt;');
-            card.innerHTML = '<img src="' + img.thumb_url + '" alt="' + imgTitle + '" loading="lazy" onerror="this.style.display=\'none\'">'
-                + '<span class="photo-search-check">✓</span>'
-                + '<span class="photo-search-caption">' + captionText + '</span>'
-                + '<span class="photo-search-size">' + img.width + '×' + img.height + '</span>';
-            card.addEventListener('click', function() {
-                if (selected[img.url]) { delete selected[img.url]; card.classList.remove('photo-search-selected'); }
-                else { selected[img.url] = img; card.classList.add('photo-search-selected'); }
-                updateCount();
-            });
-            grid.appendChild(card);
-        });
-    }
-
-    function loadTab(tab) {
-        activeTab = tab;
-        tabs.forEach(function(t) { t.classList.toggle('active', t.dataset.tab === tab); });
-        grid.innerHTML = '';
-        if (cache[tab]) { renderImages(cache[tab]); return; }
-        status.textContent = 'Recherche en cours…';
-        fetch(tabEndpoints[tab])
-            .then(function(r) { return r.json(); })
-            .then(function(data) { cache[tab] = data.images || []; renderImages(cache[tab]); })
-            .catch(function() { status.textContent = 'Erreur lors de la recherche.'; });
-    }
-
-    function openModal() {
-        modal.style.display = '';
-        importBtn.disabled = true;
-        selected = {}; cache = {};
-        updateCount();
-        loadTab('wikipedia');
-    }
-    function closeModal() { modal.style.display = 'none'; }
-    function updateCount() {
-        var n = Object.keys(selected).length;
-        countSpan.textContent = n + ' sélectionnée(s)';
-        importBtn.disabled = n === 0;
-    }
-
-    searchBtn.addEventListener('click', openModal);
-    backdrop.addEventListener('click', closeModal);
-    closeBtn.addEventListener('click', closeModal);
-    tabs.forEach(function(t) { t.addEventListener('click', function() { loadTab(t.dataset.tab); }); });
-
-    importBtn.addEventListener('click', function() {
-        var images = Object.values(selected);
-        if (!images.length) return;
-        importBtn.disabled = true;
-        importBtn.textContent = 'Importation…';
-        fetch('/regions/' + encodeURIComponent(slug) + '/photos/import-web', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ images: images })
-        }).then(function(r) { return r.json(); })
-          .then(function(data) {
-            if (data.imported > 0) { location.reload(); }
-            else {
-                importBtn.textContent = 'Aucune image importée';
-                setTimeout(function() { importBtn.textContent = 'Importer la sélection'; importBtn.disabled = false; }, 2000);
-            }
-          }).catch(function() {
-            importBtn.textContent = 'Erreur';
-            setTimeout(function() { importBtn.textContent = 'Importer la sélection'; importBtn.disabled = false; }, 2000);
-          });
-    });
+    geoPhotos.setup('/regions/' + encodeURIComponent(slug) + '/photos', searchBtn, modal);
 
     document.querySelectorAll('.photo-card-img').forEach(function(el) {
         el.style.cursor = 'pointer';
@@ -783,7 +686,7 @@
                         return fetch('/regions/' + encodeURIComponent(slug) + '/annotations/' + annId + '/photo/save', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ url: pendingPhoto.url, source_page: pendingPhoto.source_page || '' })
+                            body: JSON.stringify({ url: pendingPhoto.url, source_page: pendingPhoto.source_page || '', attribution: pendingPhoto.attribution })
                         }).then(function() { location.reload(); });
                     }
                     location.reload();
@@ -897,13 +800,7 @@
         }
         status.textContent = items.length + ' image(s) — cliquez pour sélectionner.';
         items.forEach(function(img) {
-            var card = document.createElement('div');
-            card.className = 'photo-search-card';
-            var thumbSrc = mode === 'existing' ? img.path : img.thumb_url;
-            var imgTitle = (mode === 'existing' ? (img.caption || img.filename) : (img.title || '')).replace('File:', '').replace(/_/g, ' ');
-            card.innerHTML = '<img src="' + thumbSrc + '" loading="lazy" onerror="this.style.display=\'none\'">'
-                + '<span class="photo-search-check">✓</span>'
-                + '<span class="photo-search-caption">' + imgTitle.replace(/</g, '&lt;') + '</span>';
+            var card = geoPhotos.cardFor(img, mode === 'existing');
             card.addEventListener('click', function() {
                 grid.querySelectorAll('.photo-search-selected').forEach(function(el) { el.classList.remove('photo-search-selected'); });
                 card.classList.add('photo-search-selected');
@@ -996,7 +893,7 @@
         annCountSpan.textContent = 'Cliquez pour sélectionner';
         fetch('/regions/' + encodeURIComponent(slug) + '/annotations/manual-search?q=' + encodeURIComponent(query))
             .then(function(r) { return r.json(); })
-            .then(function(data) { annManualSearchBtn.disabled = false; renderAnnCards(data.images || [], 'manual', annManualGrid, annManualStatus); })
+            .then(function(data) { annManualSearchBtn.disabled = false; renderAnnCards(data.images || [], 'manual', annManualGrid, annManualStatus); geoPhotos.warn(annManualStatus, data); })
             .catch(function() { annManualSearchBtn.disabled = false; annManualStatus.textContent = 'Erreur lors de la recherche.'; });
     }
 
@@ -1020,10 +917,14 @@
         annGrid.innerHTML = '';
         if (tab === 'existing') { renderAnnCards(existingPhotos, 'existing'); return; }
         if (annCache[currentAnnId]) { renderAnnCards(annCache[currentAnnId], 'search'); return; }
+        var requestedId = currentAnnId;
         annStatus.textContent = 'Recherche en cours…';
         fetch('/regions/' + encodeURIComponent(slug) + '/annotations/' + currentAnnId + '/photo/search')
             .then(function(r) { return r.json(); })
-            .then(function(data) { annCache[currentAnnId] = data.images || []; renderAnnCards(annCache[currentAnnId], 'search'); })
+            .then(function(data) { if (requestedId !== currentAnnId) return;
+                if (!data.error && !data.unavailable?.length) annCache[currentAnnId] = data.images || [];
+                renderAnnCards(data.images || [], 'search');
+                geoPhotos.warn(annStatus, data); })
             .catch(function() { annStatus.textContent = 'Erreur lors de la recherche.'; });
     }
 
@@ -1069,7 +970,7 @@
             body = JSON.stringify({ photo_id: selectedPhotoId });
         } else if (selectedImage) {
             url = '/regions/' + encodeURIComponent(slug) + '/annotations/' + currentAnnId + '/photo/save';
-            body = JSON.stringify({ url: selectedImage.url, source_page: selectedImage.source_page || '' });
+            body = JSON.stringify({ url: selectedImage.url, source_page: selectedImage.source_page || '', attribution: selectedImage.attribution });
         } else { return; }
         fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body })
             .then(function(r) { return r.json(); })

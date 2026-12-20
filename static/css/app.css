@@ -6302,6 +6302,25 @@ td {
     gap: .8rem;
     margin-top: .8rem;
 }
+#photo-query {
+    display: flex;
+    gap: .5rem;
+    padding: .65rem 1rem 0;
+}
+#photo-query input { min-width: 0; flex: 1; }
+#photo-query button, #photo-search-modal .photo-search-modal-close { width: auto; }
+#photo-search-modal .photo-search-tabs { flex-wrap: wrap; padding: .3rem .6rem 0; }
+#photo-search-modal .photo-search-tab { flex: 1 1 132px; padding: .5rem .3rem; }
+.photo-source {
+    position: absolute;
+    left: 4px;
+    top: 4px;
+    border-radius: 4px;
+    background: #092a38df;
+    color: white;
+    padding: 2px 5px;
+    font-size: .7rem;
+}
 .photo-search-card {
     position: relative;
     border: 2px solid var(--line);

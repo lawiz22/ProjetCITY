@@ -711,6 +711,7 @@ _FR_EN_ANNOTATION_DICT: dict[str, str] = {
     "bibliothèque": "library",
     "parc": "park",
     "port": "port harbor",
+    "portuaire": "port",
     "barrage": "dam",
     "centrale": "power plant",
     "usine": "factory plant",
@@ -1624,6 +1625,7 @@ def save_annotation_photo(
     image_url: str,
     source_page: str = "",
     city_slug: str = "",
+    attribution: str | None = None,
 ) -> dict[str, Any]:
     """Download and save a photo for an annotation, and also add it to the city photo library."""
     result = download_web_image(image_url)
@@ -1672,7 +1674,8 @@ def save_annotation_photo(
                 file_bytes=file_bytes,
                 original_filename=f"annotation{ext}",
                 source_url=source_page,
-                attribution="Wikimedia Commons",
+                attribution=attribution or "Wikipedia/Wikimedia — vérifier les licences.",
+                image_url=image_url,
                 caption=label,
             )
 
@@ -1842,6 +1845,7 @@ def save_annotation_photo_for_region(
     image_url: str,
     source_page: str = "",
     region_slug: str = "",
+    attribution: str | None = None,
 ) -> dict[str, Any]:
     """Download and save a photo for an annotation, also add it to the region photo library."""
     result = download_web_image(image_url)
@@ -1886,7 +1890,8 @@ def save_annotation_photo_for_region(
                 file_bytes=file_bytes,
                 original_filename=f"annotation{ext}",
                 source_url=source_page,
-                attribution="Wikimedia Commons",
+                attribution=attribution or "Wikipedia/Wikimedia — vérifier les licences.",
+                image_url=image_url,
                 caption=label,
             )
 
@@ -2057,6 +2062,7 @@ def save_annotation_photo_for_country(
     image_url: str,
     source_page: str = "",
     country_slug: str = "",
+    attribution: str | None = None,
 ) -> dict[str, Any]:
     """Download and save a photo for an annotation, also add it to the country photo library."""
     result = download_web_image(image_url)
@@ -2101,7 +2107,8 @@ def save_annotation_photo_for_country(
                 file_bytes=file_bytes,
                 original_filename=f"annotation{ext}",
                 source_url=source_page,
-                attribution="Wikimedia Commons",
+                attribution=attribution or "Wikipedia/Wikimedia — vérifier les licences.",
+                image_url=image_url,
                 caption=label,
             )
 

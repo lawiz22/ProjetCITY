@@ -1,6 +1,13 @@
 """Offline English suggestions for public templates, not the records they display."""
 
 LABELS = {
+    "Toutes les sources": "All sources", "Recherche libre": "Free text search",
+    "Sources indisponibles": "Unavailable sources", "{n} sélectionnée(s)": "{n} selected",
+    "{n} image(s) trouvée(s)": "{n} image(s) found", "Aucune image trouvée.": "No images found.",
+    "Erreur lors de la recherche.": "Search failed.", "Importation…": "Importing…",
+    "Aucune image importée": "No images imported", "{n} image(s) non importée(s)": "{n} image(s) not imported",
+    "Wikimedia Commons": "Wikimedia Commons", "Wikipedia": "Wikipedia",
+    "Openverse · CC0 / PDM": "Openverse · CC0 / PDM",
     "Troisième passe anglaise ·": "Third English pass ·",
     "Annuaires, carte, galerie et libellés des fiches. Aucun contenu de fiche ne sera modifié.":
         "Directories, map, gallery and profile labels. Profile content will not be changed.",

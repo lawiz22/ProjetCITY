@@ -39,6 +39,7 @@ from .services.city_import import (
 from .services.pdf_reports import build_city_pdf, build_dashboard_pdf
 from .services.auth import admin_required, collaborator_required, editor_required, login_required
 from .services.audit import contribution_stats, log_action
+from .services.photo_search import geographic_images
 
 web = Blueprint("web", __name__)
 
@@ -1588,25 +1589,21 @@ def country_photo_upload(country_slug: str) -> Response:
 @web.route("/countries/<country_slug>/photos/search")
 def country_photo_search(country_slug: str) -> Response:
     from .db import get_db
-    from .services.city_photos import search_wikipedia_images
     conn = get_db()
     row = conn.execute("SELECT country_name FROM dim_country WHERE country_slug = ?", (country_slug,)).fetchone()
     if not row:
         return jsonify({"error": "Pays introuvable.", "images": []})
-    images = search_wikipedia_images(row["country_name"], None, None)
-    return jsonify({"images": images})
+    return jsonify(geographic_images(row["country_name"], query=request.args.get("q", "")))
 
 
 @web.route("/countries/<country_slug>/photos/search-commons")
 def country_photo_search_commons(country_slug: str) -> Response:
     from .db import get_db
-    from .services.city_photos import search_commons_images
     conn = get_db()
     row = conn.execute("SELECT country_name FROM dim_country WHERE country_slug = ?", (country_slug,)).fetchone()
     if not row:
         return jsonify({"error": "Pays introuvable.", "images": []})
-    images = search_commons_images(row["country_name"], None, None)
-    return jsonify({"images": images})
+    return jsonify(geographic_images(row["country_name"], source="commons"))
 
 
 @web.route("/countries/<country_slug>/photos/import-web", methods=["POST"])
@@ -1633,7 +1630,7 @@ def country_photo_import_web(country_slug: str) -> Response:
         save_result = save_country_photo_to_library(
             conn, row["country_id"], country_slug, file_bytes, f"web-import{ext}",
             source_url=img.get("source_page", ""),
-            attribution="Wikipedia/Wikimedia — vérifier les licences.",
+            attribution=img.get("attribution") or "Wikipedia/Wikimedia — vérifier les licences.",
             image_url=url,
         )
         if save_result["success"]:
@@ -1680,26 +1677,18 @@ def country_photo_set_primary(country_slug: str, photo_id: int) -> Response:
 
 @web.route("/countries/<country_slug>/annotations/manual-search")
 def country_annotation_manual_search(country_slug: str) -> Response:
-    from .services.city_photos import _search_commons_batch
-    query = request.args.get("q", "").strip()
-    if not query:
-        return jsonify({"images": []})
-    seen_urls: set[str] = set()
-    images = _search_commons_batch(query, seen_urls, limit=40)
-    return jsonify({"images": images})
+    return _manual_photo_search()
 
 
 @web.route("/countries/<country_slug>/annotations/<int:annotation_id>/photo/search")
 def country_annotation_photo_search(country_slug: str, annotation_id: int) -> Response:
     from .db import get_db
-    from .services.city_photos import search_annotation_images
     conn = get_db()
     country_row = conn.execute("SELECT country_name FROM dim_country WHERE country_slug = ?", (country_slug,)).fetchone()
     ann_row = conn.execute("SELECT annotation_label FROM dim_annotation WHERE annotation_id = ?", (annotation_id,)).fetchone()
     if not country_row or not ann_row:
         return jsonify({"error": "Introuvable.", "images": []})
-    images = search_annotation_images(ann_row["annotation_label"], country_row["country_name"], None, None)
-    return jsonify({"images": images})
+    return jsonify(geographic_images(country_row["country_name"], label=ann_row["annotation_label"]))
 
 
 @web.route("/countries/<country_slug>/annotations/<int:annotation_id>/photo/save", methods=["POST"])
@@ -1712,7 +1701,8 @@ def country_annotation_photo_save(country_slug: str, annotation_id: int) -> Resp
     if not data or not data.get("url"):
         return jsonify({"success": False, "error": "URL manquante."})
     result = save_annotation_photo_for_country(
-        conn, annotation_id, data["url"], data.get("source_page", ""), country_slug=country_slug
+        conn, annotation_id, data["url"], data.get("source_page", ""), country_slug=country_slug,
+        attribution=data.get("attribution")
     )
     if result.get("success"):
         log_action("upload_photo", "annotation", str(annotation_id),
@@ -2333,25 +2323,21 @@ def region_photo_upload(region_slug: str) -> Response:
 @web.route("/regions/<region_slug>/photos/search")
 def region_photo_search(region_slug: str) -> Response:
     from .db import get_db
-    from .services.city_photos import search_wikipedia_images
     conn = get_db()
     row = conn.execute("SELECT region_name, country_name FROM dim_region WHERE region_slug = ?", (region_slug,)).fetchone()
     if not row:
         return jsonify({"error": "Région introuvable.", "images": []})
-    images = search_wikipedia_images(row["region_name"], None, row["country_name"])
-    return jsonify({"images": images})
+    return jsonify(geographic_images(row["region_name"], country=row["country_name"], query=request.args.get("q", "")))
 
 
 @web.route("/regions/<region_slug>/photos/search-commons")
 def region_photo_search_commons(region_slug: str) -> Response:
     from .db import get_db
-    from .services.city_photos import search_commons_images
     conn = get_db()
     row = conn.execute("SELECT region_name, country_name FROM dim_region WHERE region_slug = ?", (region_slug,)).fetchone()
     if not row:
         return jsonify({"error": "Région introuvable.", "images": []})
-    images = search_commons_images(row["region_name"], None, row["country_name"])
-    return jsonify({"images": images})
+    return jsonify(geographic_images(row["region_name"], country=row["country_name"], source="commons"))
 
 
 @web.route("/regions/<region_slug>/photos/import-web", methods=["POST"])
@@ -2378,7 +2364,7 @@ def region_photo_import_web(region_slug: str) -> Response:
         save_result = save_region_photo_to_library(
             conn, row["region_id"], region_slug, file_bytes, f"web-import{ext}",
             source_url=img.get("source_page", ""),
-            attribution="Wikipedia/Wikimedia — vérifier les licences.",
+            attribution=img.get("attribution") or "Wikipedia/Wikimedia — vérifier les licences.",
             image_url=url,
         )
         if save_result["success"]:
@@ -2425,26 +2411,19 @@ def region_photo_set_primary(region_slug: str, photo_id: int) -> Response:
 
 @web.route("/regions/<region_slug>/annotations/manual-search")
 def region_annotation_manual_search(region_slug: str) -> Response:
-    from .services.city_photos import _search_commons_batch
-    query = request.args.get("q", "").strip()
-    if not query:
-        return jsonify({"images": []})
-    seen_urls: set[str] = set()
-    images = _search_commons_batch(query, seen_urls, limit=40)
-    return jsonify({"images": images})
+    return _manual_photo_search()
 
 
 @web.route("/regions/<region_slug>/annotations/<int:annotation_id>/photo/search")
 def region_annotation_photo_search(region_slug: str, annotation_id: int) -> Response:
     from .db import get_db
-    from .services.city_photos import search_annotation_images
     conn = get_db()
     region_row = conn.execute("SELECT region_name, country_name FROM dim_region WHERE region_slug = ?", (region_slug,)).fetchone()
     ann_row = conn.execute("SELECT annotation_label FROM dim_annotation WHERE annotation_id = ?", (annotation_id,)).fetchone()
     if not region_row or not ann_row:
         return jsonify({"error": "Introuvable.", "images": []})
-    images = search_annotation_images(ann_row["annotation_label"], region_row["region_name"], None, region_row["country_name"])
-    return jsonify({"images": images})
+    return jsonify(geographic_images(region_row["region_name"], country=region_row["country_name"],
+                                     label=ann_row["annotation_label"]))
 
 
 @web.route("/regions/<region_slug>/annotations/<int:annotation_id>/photo/save", methods=["POST"])
@@ -2457,7 +2436,8 @@ def region_annotation_photo_save(region_slug: str, annotation_id: int) -> Respon
     if not data or not data.get("url"):
         return jsonify({"success": False, "error": "URL manquante."})
     result = save_annotation_photo_for_region(
-        conn, annotation_id, data["url"], data.get("source_page", ""), region_slug=region_slug
+        conn, annotation_id, data["url"], data.get("source_page", ""), region_slug=region_slug,
+        attribution=data.get("attribution")
     )
     if result.get("success"):
         log_action("upload_photo", "annotation", str(annotation_id),
@@ -4240,7 +4220,6 @@ def city_photo_upload(city_slug: str) -> Response:
 def city_photo_search(city_slug: str) -> Response:
     """AJAX: search Wikipedia for city images and return candidates."""
     from .db import get_db
-    from .services.city_photos import search_wikipedia_images
 
     conn = get_db()
     row = conn.execute(
@@ -4249,15 +4228,13 @@ def city_photo_search(city_slug: str) -> Response:
     if not row:
         return jsonify({"error": "Ville introuvable.", "images": []})
 
-    images = search_wikipedia_images(row["city_name"], row["region"], row["country"])
-    return jsonify({"images": images})
+    return jsonify(geographic_images(row["city_name"], row["region"], row["country"], query=request.args.get("q", "")))
 
 
 @web.route("/cities/<city_slug>/photos/search-commons")
 def city_photo_search_commons(city_slug: str) -> Response:
     """AJAX: search Wikimedia Commons for city images and return candidates."""
     from .db import get_db
-    from .services.city_photos import search_commons_images
 
     conn = get_db()
     row = conn.execute(
@@ -4266,8 +4243,7 @@ def city_photo_search_commons(city_slug: str) -> Response:
     if not row:
         return jsonify({"error": "Ville introuvable.", "images": []})
 
-    images = search_commons_images(row["city_name"], row["region"], row["country"])
-    return jsonify({"images": images})
+    return jsonify(geographic_images(row["city_name"], row["region"], row["country"], source="commons"))
 
 
 @web.route("/cities/<city_slug>/photos/import-web", methods=["POST"])
@@ -4301,7 +4277,7 @@ def city_photo_import_web(city_slug: str) -> Response:
             conn, row["city_id"], city_slug,
             file_bytes, f"web-import{ext}",
             source_url=img.get("source_page", ""),
-            attribution="Wikipedia/Wikimedia — vérifier les licences.",
+            attribution=img.get("attribution") or "Wikipedia/Wikimedia — vérifier les licences.",
             image_url=url,
         )
         if save_result["success"]:
@@ -4354,23 +4330,20 @@ def city_photo_set_primary(city_slug: str, photo_id: int) -> Response:
 
 @web.route("/cities/<city_slug>/annotations/manual-search")
 def annotation_manual_search(city_slug: str) -> Response:
-    """AJAX: search Commons with a user-provided query string."""
-    from .services.city_photos import _search_commons_batch
+    return _manual_photo_search()
 
+
+def _manual_photo_search() -> Response:
     query = request.args.get("q", "").strip()
     if not query:
         return jsonify({"images": []})
-
-    seen_urls: set[str] = set()
-    images = _search_commons_batch(query, seen_urls, limit=40)
-    return jsonify({"images": images})
+    return jsonify(geographic_images("", query=query))
 
 
 @web.route("/cities/<city_slug>/annotations/<int:annotation_id>/photo/search")
 def annotation_photo_search(city_slug: str, annotation_id: int) -> Response:
     """AJAX: search web images for an annotation."""
     from .db import get_db
-    from .services.city_photos import search_annotation_images
 
     conn = get_db()
     city_row = conn.execute(
@@ -4382,11 +4355,8 @@ def annotation_photo_search(city_slug: str, annotation_id: int) -> Response:
     if not city_row or not ann_row:
         return jsonify({"error": "Introuvable.", "images": []})
 
-    images = search_annotation_images(
-        ann_row["annotation_label"], city_row["city_name"],
-        city_row["region"], city_row["country"],
-    )
-    return jsonify({"images": images})
+    return jsonify(geographic_images(city_row["city_name"], city_row["region"], city_row["country"],
+                                     label=ann_row["annotation_label"]))
 
 
 @web.route("/cities/<city_slug>/annotations/<int:annotation_id>/photo/save", methods=["POST"])
@@ -4403,7 +4373,7 @@ def annotation_photo_save(city_slug: str, annotation_id: int) -> Response:
 
     result = save_annotation_photo(
         conn, annotation_id, data["url"], data.get("source_page", ""),
-        city_slug=city_slug,
+        city_slug=city_slug, attribution=data.get("attribution"),
     )
     if result.get("success"):
         log_action("upload_photo", "annotation", str(annotation_id),

@@ -77,6 +77,16 @@ python scripts\migrate_sqlite_to_postgres.py --pg-dsn "$env:PROJETCITY_DATABASE_
 
 ---
 
+## Recherche de photos
+
+Les fiches de villes, régions et pays réunissent Wikipédia, Wikimedia Commons et
+Openverse. Les onglets filtrent les résultats sans relancer la recherche.
+Saisir des mots-clés libres ou vider le champ pour revenir au lieu de la fiche.
+Les recherches automatiques et manuelles des annotations utilisent aussi les trois sources.
+Openverse est interrogé sans clé et limité aux mentions CC0 et domaine public (PDM).
+Ouvrir le lien sur la miniature pour vérifier la source et ses conditions avant import,
+notamment pour les résultats Wikipédia et Commons, qui gardent leurs propres licences.
+
 ## Tableau de bord — Mes contributions
 
 Une fois connecté, ouvrir l’encadré du compte pour voir les totaux par catégorie,
