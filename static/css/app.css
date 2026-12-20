@@ -8345,3 +8345,87 @@ mark.diff-add {
         overflow-x: auto;
     }
 }
+
+/* ================================================================
+   AI provider picker (Mammouth AI / OpenRouter)
+   ================================================================ */
+.ai-picker {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    flex-wrap: wrap;
+}
+.ai-picker .opt-input {
+    width: auto;
+}
+.ai-picker-compact .opt-input {
+    padding: .3rem .5rem;
+    font-size: .8rem;
+    border-width: 1px;
+    border-radius: 8px;
+}
+.ai-picker-provider {
+    max-width: 260px;
+}
+.ai-picker-model {
+    max-width: 360px;
+    min-width: 160px;
+}
+.ai-picker-compact .ai-picker-model {
+    max-width: 260px;
+}
+.ai-picker-logo {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    object-fit: contain;
+    flex: none;
+}
+.ai-picker-bar {
+    display: flex;
+    align-items: center;
+    gap: .6rem;
+    flex-wrap: wrap;
+    margin-bottom: 1rem;
+}
+.ai-picker-bar .opt-label {
+    margin: 0;
+}
+.ai-provider-choices {
+    display: flex;
+    gap: .75rem;
+    flex-wrap: wrap;
+}
+.ai-provider-choice {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    padding: .5rem .85rem;
+    border: 2px solid var(--line);
+    border-radius: 10px;
+    cursor: pointer;
+    font-weight: 600;
+}
+.ai-provider-choice:has(input:checked) {
+    border-color: var(--accent);
+}
+.ai-provider-choice-logo {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    object-fit: contain;
+    vertical-align: middle;
+}
+.opt-provider-block {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 1rem 1.2rem .4rem;
+    margin: 0 0 1.4rem;
+}
+.opt-provider-block legend {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    padding: 0 .4rem;
+    font-weight: 700;
+}

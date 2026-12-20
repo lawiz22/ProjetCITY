@@ -1,0 +1,19 @@
+{# Shared AI provider/model picker — behaviour in static/js/ai_picker.js.
+   Usage: {% from 'web/_ai_provider_picker.html' import ai_provider_picker %}{{ ai_provider_picker() }} #}
+{% macro ai_provider_picker(provider_id='', model_id='', compact=true, show_logo=true) %}
+{% set cfg = ai_picker_config() %}
+{% set default = (cfg.providers | selectattr('id', 'equalto', cfg.default_provider) | list | first) %}
+<div class="ai-picker{% if compact %} ai-picker-compact{% endif %}" data-ai-picker data-ai-config='{{ cfg | tojson | forceescape }}'>
+    {% if show_logo %}
+    <img class="ai-picker-logo" data-ai-logo src="{{ default.logo_url }}" alt="{{ default.label }}" title="{{ default.label }}">
+    {% endif %}
+    <select class="opt-input ai-picker-provider"{% if provider_id %} id="{{ provider_id }}"{% endif %} data-ai-provider-select title="Fournisseur IA" aria-label="Fournisseur IA">
+        {% for p in cfg.providers %}
+        <option value="{{ p.id }}"{% if p.id == cfg.default_provider %} selected{% endif %}>{{ p.emoji }} {{ p.label }}{% if not p.has_key %} (pas de clé){% endif %}</option>
+        {% endfor %}
+    </select>
+    <select class="opt-input opt-input-model ai-picker-model"{% if model_id %} id="{{ model_id }}"{% endif %} data-ai-model-select title="Modèle" aria-label="Modèle">
+        <option value="{{ default.model }}" selected>{{ default.model }}</option>
+    </select>
+</div>
+{% endmacro %}

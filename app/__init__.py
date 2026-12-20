@@ -41,6 +41,18 @@ def _thumb_url(photo_path: str | None) -> str:
     return photo_path
 
 
+def _ai_picker_config() -> dict:
+    """Provider list + defaults for the shared AI picker (templates/web/_ai_provider_picker.html)."""
+    from flask import url_for
+    from .services.ai_service import provider_config
+
+    config = provider_config()
+    for provider in config["providers"]:
+        provider["logo_url"] = url_for("static", filename=provider["logo"])
+    config["models_url"] = url_for("web.ai_models")
+    return config
+
+
 def create_app() -> Flask:
     root_dir = Path(__file__).resolve().parents[1]
     app = Flask(
@@ -56,6 +68,7 @@ def create_app() -> Flask:
     _ensure_admin_user(app)
     app.jinja_env.globals["flag_url"] = _flag_url
     app.jinja_env.globals["require_user_key"] = app.config.get("REQUIRE_USER_API_KEY", False)
+    app.jinja_env.globals["ai_picker_config"] = _ai_picker_config
     app.jinja_env.filters["thumb_url"] = _thumb_url
 
     @app.before_request

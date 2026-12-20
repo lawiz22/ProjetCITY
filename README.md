@@ -25,7 +25,7 @@
 | **Événements** | Catalogue historique (10 catégories, 2 niveaux), fiches détaillées, galerie photo |
 | **Pays & Régions** | Fiches détaillées avec populations, annotations, périodes, galerie photo |
 | **SQL Lab** | Requêtes SQL directes, snippets, historique, vues sauvegardées, export CSV |
-| **AI Lab** | Génération IA (Mammouth AI), raffinement, validation des sources, diff côte à côte |
+| **AI Lab** | Génération IA (Mammouth AI ou OpenRouter, sélectionnable par page), raffinement, validation des sources, diff côte à côte |
 | **Géo-couverture** | Progression par province/état, villes de référence manquantes |
 | **Population ref.** | Couverture nationale/régionale, drapeaux, lien carte temps réel |
 
@@ -43,8 +43,8 @@
 | Carte | Leaflet.js 1.9 |
 | PDF | ReportLab |
 | Images | Pillow, Wikipedia/Wikimedia Commons |
-| IA | API Mammouth AI (compatible OpenAI) |
-| Déploiement | Railway (Gunicorn, 2 workers gthread) |
+| IA | Mammouth AI ou OpenRouter (API compatibles OpenAI) — fournisseur par défaut dans Options |
+| Déploiement | Railway (Railpack, Gunicorn 2 workers gthread) |
 
 ---
 
@@ -91,7 +91,7 @@ app/
     city_import.py             Import population, périodes, fiches
     city_photos.py             Photos Wikipedia/Commons, EXIF
     event_service.py           Événements historiques CRUD
-    mammouth_ai.py             Client API Mammouth AI
+    ai_service.py              Client IA multi-fournisseur (Mammouth AI, OpenRouter)
     pdf_reports.py             Génération PDF
 sql/
   schema_postgres.sql          Schéma PostgreSQL/PostGIS
@@ -136,6 +136,21 @@ Schéma en étoile avec tables de faits et dimensions :
 | `PROJETCITY_SQL_ENABLE_WRITE` | `1` pour activer l'écriture SQL Lab |
 | `PROJETCITY_SQL_QUERY_LIMIT` | Lignes max par requête (défaut: 500) |
 | `PROJETCITY_SQL_EXPORT_LIMIT` | Lignes max export CSV (défaut: 5000) |
+| `PROJETCITY_SECRET_KEY` | Clé de session Flask (à définir sur Railway, sinon les sessions expirent à chaque redéploiement) |
+| `PROJETCITY_REQUIRE_USER_KEY` | `1` = chaque utilisateur fournit ses clés IA (stockées dans sa session). Activé par défaut sur Railway |
+| `PROJETCITY_ADMIN_PASSWORD` | Crée le compte admin initial s'il n'existe pas |
+| `DATABASE_URL` | Injecté par Railway (prioritaire sur `PROJETCITY_DATABASE_URL`) |
+| `RAILWAY_VOLUME_MOUNT_PATH` | Volume persistant pour `static/images` (photos) |
+
+---
+
+## Déploiement Railway
+
+Déploiement automatique à chaque push sur GitHub. Le démarrage est centralisé dans `scripts/start.sh` : sync du volume d'images → schéma PostgreSQL → Gunicorn (les miniatures sont générées en arrière-plan).
+
+- `railway.json` : builder Railpack, `sh scripts/start.sh`, healthcheck `/healthz`.
+- `Procfile` : même commande — repris automatiquement par Railpack si `railway.json` n'est plus lu (Railway cesse de lire *Config as Code* le 2027-01-01).
+- Version Python : `runtime.txt`.
 
 ---
 

@@ -200,6 +200,7 @@
       genBtn.textContent = '⏳ Génération de la liste…';
       appendLog('info', 'Interrogation IA — liste des régions…');
       var fd = new FormData();
+      if (window.ProjetCityAI) ProjetCityAI.append(fd);
       fetch(GEN_LIST_URL, { method:'POST', body: fd })
         .then(function(r){ return r.json(); })
         .then(function(d){
@@ -229,6 +230,7 @@
       appendLog('info', name + ' — génération 3 étapes en cours (≈30-60s)…');
       var fd = new FormData();
       fd.append('region_name', name);
+      if (window.ProjetCityAI) ProjetCityAI.append(fd);
       fetch(CREATE_URL, { method:'POST', body: fd })
         .then(function(r){ return r.json(); })
         .then(function(d){

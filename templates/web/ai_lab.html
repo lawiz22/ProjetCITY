@@ -1,21 +1,22 @@
 {% extends 'web/base.html' %}
+{% from 'web/_ai_provider_picker.html' import ai_provider_picker %}
 
 {% block content %}
 
-<!-- Header with logo -->
+<!-- Header with logo (switches with the selected provider) -->
 <div class="ailab-header">
-    <img src="{{ url_for('static', filename='images/mammouth_logo.svg') }}" alt="Mammouth AI" class="ailab-logo">
+    <img src="{{ url_for('static', filename='images/mammouth_logo.svg') }}" alt="Mammouth AI" class="ailab-logo" data-ai-logo>
     <div>
         <h2 class="ailab-title">AI Lab</h2>
-        <span class="ailab-subtitle">Génération automatique de villes via Mammouth AI</span>
+        <span class="ailab-subtitle">Génération automatique via <span data-ai-label>Mammouth AI</span></span>
     </div>
 </div>
 
-<!-- Token bar -->
+<!-- Token bar (active provider) -->
 <div class="token-bar">
     <div class="token-item">
-        <span class="token-label">MAMMOUTH Token</span>
-        <span class="token-value" id="token-mammouth">{{ settings.tokens_used | default(0) }}</span>
+        <span class="token-label" data-ai-tokens-label>MAMMOUTH Token</span>
+        <span class="token-value" id="token-mammouth" data-ai-tokens>0</span>
         <button type="button" class="token-reset" id="token-reset-mammouth" title="Réinitialiser">↺</button>
     </div>
 </div>
@@ -24,23 +25,9 @@
 <section class="panel">
     <div class="options-body ai-lab-body" style="padding:.75rem 1rem;">
         <div class="ai-lab-top-row" style="gap:1rem;align-items:flex-end;">
-            <div class="ai-lab-field" style="flex:0 0 auto;">
-                <label class="opt-label" for="ai-api-select">API</label>
-                <select id="ai-api-select" class="opt-input opt-input-model" style="max-width:200px;">
-                    <option value="mammouth" selected>🦣 Mammouth AI</option>
-                </select>
-            </div>
-            <div class="ai-lab-field ai-lab-model-field" style="flex:0 0 auto;">
-                <label class="opt-label" for="ai-model-select">Modèle</label>
-                <select id="ai-model-select" class="opt-input opt-input-model">
-                    {% if models %}
-                        {% for m in models %}
-                        <option value="{{ m.id if m.id is defined else m }}" {% if (m.id if m.id is defined else m) == settings.model %}selected{% endif %}>{{ m.id if m.id is defined else m }}</option>
-                        {% endfor %}
-                    {% else %}
-                        <option value="gpt-4.1-mini">gpt-4.1-mini</option>
-                    {% endif %}
-                </select>
+            <div class="ai-lab-field" style="flex:1 1 auto;">
+                <label class="opt-label" for="ai-api-select">API &amp; modèle</label>
+                {{ ai_provider_picker(provider_id='ai-api-select', model_id='ai-model-select', compact=false, show_logo=false) }}
             </div>
         </div>
     </div>
@@ -1817,7 +1804,7 @@
         suggestBtn.disabled = true;
         suggestBtn.textContent = '⏳ …';
         var fd = new FormData();
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         if (suggestCountry.value) fd.append('country', suggestCountry.value);
         if (suggestRegion.value) fd.append('region', suggestRegion.value);
         fetch(suggestUrl, { method: 'POST', body: fd })
@@ -1842,8 +1829,11 @@
 
     /* ---- Token reset ---- */
     resetBtn.addEventListener('click', function() {
-        if (!confirm('Réinitialiser le compteur MAMMOUTH Token à 0 ?')) return;
-        fetch('{{ url_for("web.options_reset_tokens") }}', { method: 'POST' })
+        var info = ProjetCityAI.getProviderInfo();
+        var label = info ? info.short : 'IA';
+        if (!confirm('Réinitialiser le compteur ' + label + ' Token à 0 ?')) return;
+        var resetFd = ProjetCityAI.append(new FormData());
+        fetch('{{ url_for("web.options_reset_tokens") }}', { method: 'POST', body: resetFd })
             .then(function(r) { return r.json(); })
             .then(function(d) { if (d.success) tokenEl.textContent = '0'; });
     });
@@ -1894,7 +1884,7 @@
 
         var fd = new FormData();
         fd.append('city_input', city);
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('prompt_text', promptEl.value);
         fd.append('max_tokens', String(opts.maxTokens || 2000));
 
@@ -2028,7 +2018,7 @@
         evSuggestResult.textContent = 'Interrogation de l\'IA…';
 
         var fd = new FormData();
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('country',  document.getElementById('ev-suggest-country').value);
         fd.append('region',   document.getElementById('ev-suggest-region').value);
         fd.append('category', document.getElementById('ev-suggest-category').value);
@@ -2078,7 +2068,7 @@
 
         var fd = new FormData();
         fd.append('city_input', eventName);
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('prompt_text', eventPrompt.value);
         fd.append('max_tokens', '4000');
 
@@ -2172,7 +2162,7 @@
         perSuggestResult.textContent = 'Interrogation de l\'IA…';
 
         var fd = new FormData();
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('country',  document.getElementById('per-suggest-country').value);
         fd.append('region',   document.getElementById('per-suggest-region').value);
         fd.append('category', document.getElementById('per-suggest-category').value);
@@ -2220,7 +2210,7 @@
 
         var fd = new FormData();
         fd.append('city_input', name);
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('prompt_text', personPrompt.value);
         fd.append('max_tokens', '4000');
 
@@ -2346,7 +2336,7 @@
         countrySuggestBtn.disabled = true;
         countrySuggestBtn.textContent = '⏳ …';
         var fd = new FormData();
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fetch(suggestCountryUrl, { method: 'POST', body: fd })
             .then(function (r) { return r.json(); })
             .then(function (d) {
@@ -2395,7 +2385,7 @@
 
         var fd = new FormData();
         fd.append('city_input', name);
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('prompt_text', country1Prompt.value);
         fd.append('max_tokens', '2000');
 
@@ -2448,7 +2438,7 @@
 
         var fd = new FormData();
         fd.append('city_input', name);
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('prompt_text', country2Prompt.value);
         fd.append('max_tokens', '4000');
 
@@ -2500,7 +2490,7 @@
 
         var fd = new FormData();
         fd.append('city_input', name);
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('prompt_text', country3Prompt.value);
         fd.append('max_tokens', '8000');
 
@@ -2559,7 +2549,7 @@
         resEl.value = 'Interrogation de ' + modelSelect.value + '…';
         var fd = new FormData();
         fd.append('city_input', name);
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('prompt_text', document.getElementById(o.prompt).value);
         fd.append('max_tokens', o.tokens);
         return fetch(generateUrl, { method: 'POST', body: fd })
@@ -2696,7 +2686,7 @@
         regionSuggestBtn.disabled = true;
         regionSuggestBtn.textContent = '⏳ …';
         var fd = new FormData();
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         if (regionCountrySelect.value) fd.append('country', regionCountrySelect.value);
         fetch(suggestRegionUrl, { method: 'POST', body: fd })
             .then(function (r) { return r.json(); })
@@ -2732,7 +2722,7 @@
 
         var fd = new FormData();
         fd.append('city_input', name);
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('prompt_text', region1Prompt.value);
         fd.append('max_tokens', '2000');
 
@@ -2785,7 +2775,7 @@
 
         var fd = new FormData();
         fd.append('city_input', name);
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('prompt_text', region2Prompt.value);
         fd.append('max_tokens', '4000');
 
@@ -2837,7 +2827,7 @@
 
         var fd = new FormData();
         fd.append('city_input', name);
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('prompt_text', region3Prompt.value);
         fd.append('max_tokens', '8000');
 
@@ -2896,7 +2886,7 @@
         resEl.value = 'Interrogation de ' + modelSelect.value + '…';
         var fd = new FormData();
         fd.append('city_input', name);
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('prompt_text', document.getElementById(o.prompt).value);
         fd.append('max_tokens', o.tokens);
         return fetch(generateUrl, { method: 'POST', body: fd })
@@ -3210,7 +3200,7 @@
 
         var fd = new FormData();
         fd.append('event_slug', currentEventSlug);
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('prompt_text', promptText);
 
         fetch(refineGenUrl, { method: 'POST', body: fd })
@@ -3308,7 +3298,7 @@
 
         var fd = new FormData();
         fd.append('event_slug', currentEventSlug);
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('new_text', newText);
 
         fetch(refineSynthUrl, { method: 'POST', body: fd })
@@ -3626,7 +3616,7 @@
 
         var fd = new FormData();
         fd.append('person_slug', currentPersonSlug);
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('prompt_text', promptText);
 
         fetch(refinePersonGenUrl, { method: 'POST', body: fd })
@@ -3724,7 +3714,7 @@
 
         var fd = new FormData();
         fd.append('person_slug', currentPersonSlug);
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('new_text', newText);
 
         fetch(refinePersonSynthUrl, { method: 'POST', body: fd })
@@ -3816,7 +3806,7 @@
         monSuggestResult.textContent = 'Interrogation de l\'IA…';
 
         var fd = new FormData();
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('country',  document.getElementById('mon-suggest-country').value);
         fd.append('region',   document.getElementById('mon-suggest-region').value);
         fd.append('category', document.getElementById('mon-suggest-category').value);
@@ -3864,7 +3854,7 @@
 
         var fd = new FormData();
         fd.append('city_input', name);
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('prompt_text', monumentPrompt.value);
         fd.append('max_tokens', '4000');
 
@@ -3958,7 +3948,7 @@
         legSuggestResult.textContent = 'Interrogation de l\'IA…';
 
         var fd = new FormData();
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('country',     document.getElementById('leg-suggest-country').value);
         fd.append('region',      document.getElementById('leg-suggest-region').value);
         fd.append('city',        document.getElementById('leg-suggest-city').value);
@@ -4007,7 +3997,7 @@
 
         var fd = new FormData();
         fd.append('city_input', name);
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('prompt_text', legendPrompt.value);
         fd.append('max_tokens', '4000');
 
@@ -4182,7 +4172,7 @@
 
         var fd = new FormData();
         fd.append('monument_slug', currentMonumentSlug);
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('prompt_text', promptText);
 
         fetch(refineMonumentGenUrl, { method: 'POST', body: fd })
@@ -4280,7 +4270,7 @@
 
         var fd = new FormData();
         fd.append('monument_slug', currentMonumentSlug);
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('new_text', newText);
 
         fetch(refineMonumentSynthUrl, { method: 'POST', body: fd })
@@ -4429,7 +4419,7 @@
 
         var fd = new FormData();
         fd.append('legend_slug', slug);
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('prompt_text', refineLegendPrompt.value);
 
         fetch(refineLegendGenUrl, { method: 'POST', body: fd })
@@ -4525,7 +4515,7 @@
 
         var fd = new FormData();
         fd.append('legend_slug', refineLegendSelect.value);
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('original_text', origText);
         fd.append('refined_text', refText);
 
@@ -4718,7 +4708,7 @@
 
         var fd = new FormData();
         fd.append('city_slug', currentCitySlug);
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('prompt_text', promptText);
 
         return fetch(refineCityGenUrl, { method: 'POST', body: fd })
@@ -4845,7 +4835,7 @@
 
         var fd = new FormData();
         fd.append('city_slug', currentCitySlug);
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('new_text', newText);
 
         fetch(refineCitySynthUrl, { method: 'POST', body: fd })
@@ -5014,7 +5004,7 @@
 
         var fd = new FormData();
         fd.append('region_slug', currentRegionSlug);
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('prompt_text', promptText);
 
         return fetch(refineRegionGenUrl, { method: 'POST', body: fd })
@@ -5141,7 +5131,7 @@
 
         var fd = new FormData();
         fd.append('region_slug', currentRegionSlug);
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('new_text', newText);
 
         fetch(refineRegionSynthUrl, { method: 'POST', body: fd })
@@ -5309,7 +5299,7 @@
 
         var fd = new FormData();
         fd.append('country_slug', currentCountrySlug);
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('prompt_text', promptText);
 
         return fetch(refineCountryGenUrl, { method: 'POST', body: fd })
@@ -5433,7 +5423,7 @@
 
         var fd = new FormData();
         fd.append('country_slug', currentCountrySlug);
-        fd.append('model', modelSelect.value);
+        ProjetCityAI.append(fd);
         fd.append('new_text', newText);
 
         fetch(refineCountrySynthUrl, { method: 'POST', body: fd })

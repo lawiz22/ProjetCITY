@@ -2,6 +2,7 @@
 {% block body_class %}detail-page{% endblock %}
 {% from 'web/_refetch_photos.html' import refetch_button, refetch_script %}
 {% from 'web/_regen_panel.html' import ai_regen_panel %}
+{% from 'web/_ai_provider_picker.html' import ai_provider_picker %}
 
 {% block filter_hidden_fields %}
 <input type="hidden" name="city_slug" value="{{ city.city_slug }}">
@@ -125,11 +126,14 @@
                 {% endif %}
             </span>
         </div>
-        <button type="button" id="city-auto-assign-btn" class="opt-btn opt-btn-primary"
-                data-city-slug="{{ city.city_slug }}"
-                style="font-weight:600;">
-            🤖 Auto-assigner par IA
-        </button>
+        <div style="display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;">
+            {{ ai_provider_picker() }}
+            <button type="button" id="city-auto-assign-btn" class="opt-btn opt-btn-primary"
+                    data-city-slug="{{ city.city_slug }}"
+                    style="font-weight:600;">
+                🤖 Auto-assigner par IA
+            </button>
+        </div>
     </div>
     <div id="city-auto-assign-log" style="display:none;margin-top:.6rem;padding:.5rem .7rem;border-radius:6px;font-family:monospace;font-size:.78rem;white-space:pre-wrap;"></div>
 </section>
@@ -149,9 +153,12 @@
     var orig = btn.textContent;
     btn.disabled = true;
     btn.textContent = '⏳ Analyse IA…';
-    appendLog('info', 'Interrogation Mammouth pour ' + {{ city.city_name|tojson }} + '…');
+    var aiLabel = (window.ProjetCityAI && ProjetCityAI.getProviderInfo()) ? ProjetCityAI.getProviderInfo().label : 'IA';
+    appendLog('info', 'Interrogation ' + aiLabel + ' pour ' + {{ city.city_name|tojson }} + '…');
     var url = '/cities/' + btn.dataset.citySlug + '/auto-assign';
-    fetch(url, { method:'POST', body: new FormData() })
+    var fd = new FormData();
+    if (window.ProjetCityAI) ProjetCityAI.append(fd);
+    fetch(url, { method:'POST', body: fd })
       .then(function(r){ return r.json(); })
       .then(function(d){
         if (d.success){

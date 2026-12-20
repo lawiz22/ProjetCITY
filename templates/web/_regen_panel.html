@@ -1,4 +1,5 @@
 {# Reusable AI regeneration panel — call as `{{ ai_regen_panel('city', slug, entity_name, has_pop, has_periods, has_fiche) }}`. #}
+{% from 'web/_ai_provider_picker.html' import ai_provider_picker %}
 {% macro ai_regen_panel(entity_type, slug, entity_name, has_pop, has_periods, has_fiche) %}
 {% set missing_any = not (has_pop and has_periods and has_fiche) %}
 <section class="panel ai-regen-panel" style="margin-top:1rem;border:2px solid {% if missing_any %}#f59e0b{% else %}#22c55e{% endif %};">
@@ -15,6 +16,7 @@
     </div>
   </div>
   <div class="options-body" style="padding:1rem;">
+    <div style="margin-bottom:.75rem;">{{ ai_provider_picker() }}</div>
     <div class="ai-regen-grid" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:.75rem;margin-bottom:.75rem;">
       {% for num, label, present in [
         (1, 'Population &amp; annotations', has_pop),
@@ -71,6 +73,7 @@
     fd.append('entity_type', ENTITY_TYPE);
     fd.append('slug', SLUG);
     fd.append('step', String(num));
+    if (window.ProjetCityAI) ProjetCityAI.append(fd);
     return fetch(REGEN_URL, { method:'POST', body: fd })
       .then(function(r){ return r.json(); })
       .then(function(d){

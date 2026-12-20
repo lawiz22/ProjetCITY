@@ -22,7 +22,7 @@ class Config:
     SQL_ENABLE_WRITE = os.environ.get("PROJETCITY_SQL_ENABLE_WRITE", "0") == "1"
     SQL_STATEMENT_LIMIT = int(os.environ.get("PROJETCITY_SQL_STATEMENT_LIMIT", "5"))
 
-    # When True, each user must provide their own Mammouth AI API key
+    # When True, each user must provide their own AI API keys (Mammouth AI / OpenRouter)
     # (stored in browser session instead of server DB).
     # Auto-enabled on Railway unless explicitly set.
     REQUIRE_USER_API_KEY = os.environ.get(

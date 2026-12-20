@@ -288,8 +288,8 @@ class TestGeoCoverage:
                 ]),
             }
 
-        monkeypatch.setattr("app.services.mammouth_ai.load_settings", lambda: {"api_key": "test", "model": "test"})
-        monkeypatch.setattr("app.services.mammouth_ai.generate_city", fake_generate_city)
+        monkeypatch.setattr("app.services.ai_service.load_settings", lambda: {"api_key": "test", "model": "test"})
+        monkeypatch.setattr("app.services.ai_service.generate_city", fake_generate_city)
 
         try:
             user_id = db_conn.execute(
@@ -532,3 +532,116 @@ class TestCityPdf:
     def test_city_pdf_unknown_redirects(self, client):
         resp = client.get("/cities/nonexistent/export/pdf")
         assert resp.status_code in (302, 303)
+
+
+class TestAiProviders:
+    def test_healthz(self, client):
+        resp = client.get("/healthz")
+        assert resp.status_code == 200
+        assert resp.data == b"ok"
+
+    def test_model_lists_exclude_non_chat_models(self):
+        from app.services.ai_service import _normalize_mammouth_models, _normalize_openrouter_models
+
+        mammouth = _normalize_mammouth_models([
+            {"id": "gpt-4.1-mini"}, {"id": "gpt-image-2"}, {"id": "text-embedding-3-small"},
+            {"id": "gemini-nano-banana-3"},
+        ])
+        assert [m["id"] for m in mammouth] == ["gpt-4.1-mini"]
+
+        openrouter = _normalize_openrouter_models([
+            {"id": "openai/gpt-4.1-mini", "name": "GPT-4.1 Mini",
+             "architecture": {"output_modalities": ["text"]},
+             "pricing": {"prompt": "0.0000004", "completion": "0.0000016"}},
+            {"id": "meta/llama:free", "name": "Llama", "architecture": {"output_modalities": ["text"]},
+             "pricing": {"prompt": "0", "completion": "0"}},
+            {"id": "google/image-gen", "name": "Img", "architecture": {"output_modalities": ["image"]}},
+        ])
+        assert [m["id"] for m in openrouter] == ["meta/llama:free", "openai/gpt-4.1-mini"]
+        assert openrouter[0]["free"] is True
+        assert "$0.4/$1.6" in openrouter[1]["label"]
+
+    def test_chat_completion_404_is_readable(self, app, monkeypatch):
+        from app.services import ai_service
+
+        class FakeResponse:
+            status_code = 404
+            text = ""
+
+            def json(self):
+                return {"error": {"message": "model not found"}}
+
+        monkeypatch.setattr(ai_service.requests, "post", lambda *a, **k: FakeResponse())
+        with app.app_context():
+            result = ai_service.chat_completion("key", "bad-model", "hi", provider="mammouth")
+        assert result["success"] is False
+        assert "bad-model" in result["error"]
+        assert "Mammouth AI" in result["error"]
+        assert "404 Client Error" not in result["error"]
+
+    def test_provider_switch_per_request(self, client, db_conn, monkeypatch):
+        from werkzeug.security import generate_password_hash
+        from app.services import ai_service
+
+        calls = []
+
+        class FakeResponse:
+            status_code = 200
+
+            def json(self):
+                return {"choices": [{"message": {"content": "Laval"}}], "usage": {"total_tokens": 7}}
+
+        def fake_post(url, headers=None, json=None, timeout=None):
+            calls.append({"url": url, "auth": headers["Authorization"], "model": json["model"]})
+            return FakeResponse()
+
+        monkeypatch.setattr(ai_service.requests, "post", fake_post)
+        try:
+            user_id = db_conn.execute(
+                """
+                INSERT INTO app_user (username, email, password_hash, role, is_approved)
+                VALUES ('ai-providers', 'ai-providers@example.com', %s, 'collaborateur', TRUE)
+                RETURNING user_id
+                """,
+                (generate_password_hash("test"),),
+            ).fetchone()["user_id"]
+            db_conn.commit()
+            with client.session_transaction() as session:
+                session["user_id"] = user_id
+
+            resp = client.post("/options/save", data={
+                "mammouth_api_key": "mm-key", "mammouth_model": "gpt-4.1-mini",
+                "openrouter_api_key": "or-key", "openrouter_model": "openai/gpt-4.1-mini",
+                "default_provider": "openrouter",
+            })
+            assert resp.status_code == 302
+
+            # Default provider (OpenRouter) when the page does not specify one.
+            resp = client.post("/ai-lab/suggest-city", data={})
+            assert resp.get_json()["success"] is True
+            # Explicit per-page override to Mammouth.
+            resp = client.post("/ai-lab/suggest-city", data={"provider": "mammouth", "model": "claude-sonnet-4-6"})
+            assert resp.get_json()["success"] is True
+
+            assert calls[0]["url"].startswith("https://openrouter.ai/api/v1/")
+            assert calls[0]["auth"] == "Bearer or-key"
+            assert calls[0]["model"] == "openai/gpt-4.1-mini"
+            assert calls[1]["url"].startswith("https://api.mammouth.ai/v1/")
+            assert calls[1]["auth"] == "Bearer mm-key"
+            assert calls[1]["model"] == "claude-sonnet-4-6"
+
+            tokens = {
+                row["setting_key"]: row["setting_value"]["tokens_used"]
+                for row in db_conn.execute(
+                    "SELECT setting_key, setting_value FROM app_setting "
+                    "WHERE setting_key IN ('mammouth_settings', 'openrouter_settings')"
+                ).fetchall()
+            }
+            assert tokens == {"mammouth_settings": 7, "openrouter_settings": 7}
+        finally:
+            db_conn.execute(
+                "DELETE FROM app_setting WHERE setting_key IN "
+                "('mammouth_settings', 'openrouter_settings', 'ai_settings', 'dashboard_settings')"
+            )
+            db_conn.execute("DELETE FROM app_user WHERE username = 'ai-providers'")
+            db_conn.commit()

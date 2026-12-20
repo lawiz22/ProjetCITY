@@ -3,21 +3,23 @@
 {% block content %}
 <!-- Token counters -->
 <div class="token-bar">
+    {% for pid, info in providers.items() %}
     <div class="token-item">
-        <span class="token-label">MAMMOUTH Token</span>
-        <span class="token-value" id="token-mammouth">{{ settings.tokens_used | default(0) }}</span>
-        <button type="button" class="token-reset" id="token-reset-mammouth" title="Réinitialiser">↺</button>
+        <span class="token-label">{{ info.short }} Token</span>
+        <span class="token-value" id="token-{{ pid }}">{{ provider_settings[pid].tokens_used | default(0) }}</span>
+        <button type="button" class="token-reset" data-reset-provider="{{ pid }}" title="Réinitialiser">↺</button>
     </div>
+    {% endfor %}
 </div>
 
 <section class="panel">
     <div class="panel-head">
-        <h2>Mammouth AI — Configuration</h2>
+        <h2>Fournisseurs IA — Configuration</h2>
     </div>
     <div class="options-body">
         {% if require_user_key %}
         <div class="opt-notice" style="background:#1a1a2e;border:1px solid #4fc3f7;border-radius:6px;padding:12px 16px;margin-bottom:18px;color:#b0bec5;font-size:.95em;">
-            🔐 <strong style="color:#4fc3f7;">Mode production</strong> — Votre clé API est stockée uniquement dans votre navigateur (cookie de session). Elle n'est jamais enregistrée sur le serveur. Chaque utilisateur doit fournir sa propre clé.
+            🔐 <strong style="color:#4fc3f7;">Mode production</strong> — Vos clés API sont stockées uniquement dans votre navigateur (cookie de session). Elles ne sont jamais enregistrées sur le serveur. Chaque utilisateur doit fournir ses propres clés.
         </div>
         {% endif %}
         <form id="options-form" method="POST" action="{{ url_for('web.options_save') }}">
@@ -41,50 +43,62 @@
                 </div>
             </div>
 
-            <!-- API Key -->
+            <!-- Default provider -->
             <div class="opt-group">
-                <label class="opt-label" for="opt-api-key">Clé API Mammouth</label>
-                <p class="opt-hint">Obtenez votre clé sur <a href="https://mammouth.ai/app/account/settings/api" target="_blank" rel="noopener">mammouth.ai/settings/api</a></p>
-                <input type="text" id="opt-api-key" name="api_key" class="opt-input opt-input-key"
-                       value="{{ settings.api_key }}" placeholder="Collez votre clé API ici (sk-…)" autocomplete="off" spellcheck="false">
+                <span class="opt-label">Fournisseur IA par défaut</span>
+                <p class="opt-hint">Utilisé par défaut dans l'AI Lab et sur les fiches. Chaque page AI permet de changer de fournisseur et de modèle (choix mémorisé dans votre navigateur).</p>
+                <div class="ai-provider-choices">
+                    {% for pid, info in providers.items() %}
+                    <label class="ai-provider-choice">
+                        <input type="radio" name="default_provider" value="{{ pid }}" {% if pid == default_provider %}checked{% endif %}>
+                        <img src="{{ url_for('static', filename=info.logo) }}" alt="" class="ai-provider-choice-logo">
+                        <span>{{ info.label }}</span>
+                    </label>
+                    {% endfor %}
+                </div>
             </div>
 
-            <!-- Model -->
-            <div class="opt-group">
-                <label class="opt-label" for="opt-model">Modèle par défaut</label>
-                <p class="opt-hint">Le modèle utilisé pour les appels IA. <a href="https://api.mammouth.ai/public/models" target="_blank" rel="noopener">Voir tous les modèles</a></p>
-                <select id="opt-model" name="model" class="opt-input opt-input-model">
-                    {% if models %}
-                        {% for m in models %}
-                        <option value="{{ m.id if m.id is defined else m }}" {% if (m.id if m.id is defined else m) == settings.model %}selected{% endif %}>{{ m.id if m.id is defined else m }}</option>
-                        {% endfor %}
-                    {% else %}
-                        <option value="gpt-4.1-mini" {% if settings.model == 'gpt-4.1-mini' %}selected{% endif %}>gpt-4.1-mini</option>
-                    {% endif %}
-                </select>
-            </div>
+            {% for pid, info in providers.items() %}
+            {% set ps = provider_settings[pid] %}
+            <fieldset class="opt-provider-block" data-provider-block="{{ pid }}">
+                <legend>
+                    <img src="{{ url_for('static', filename=info.logo) }}" alt="" class="ai-provider-choice-logo">
+                    {{ info.label }}
+                </legend>
+                <div class="opt-group">
+                    <label class="opt-label" for="opt-{{ pid }}-api-key">Clé API {{ info.label }}</label>
+                    <p class="opt-hint">Obtenez votre clé sur <a href="{{ info.key_url }}" target="_blank" rel="noopener">{{ info.key_url | replace('https://', '') }}</a></p>
+                    <input type="text" id="opt-{{ pid }}-api-key" name="{{ pid }}_api_key" class="opt-input opt-input-key"
+                           value="{{ ps.api_key }}" placeholder="Collez votre clé API ici (sk-…)" autocomplete="off" spellcheck="false">
+                </div>
+                <div class="opt-group">
+                    <label class="opt-label" for="opt-{{ pid }}-model">Modèle par défaut</label>
+                    <p class="opt-hint">Seuls les modèles de chat (texte) sont listés.{% if pid == 'mammouth' %} Avec une clé, la liste est celle des modèles réellement accessibles à votre compte.{% endif %} <a href="{{ info.models_page }}" target="_blank" rel="noopener">Voir tous les modèles</a></p>
+                    <select id="opt-{{ pid }}-model" name="{{ pid }}_model" class="opt-input opt-input-model" data-models-provider="{{ pid }}" data-saved-model="{{ ps.model }}">
+                        <option value="{{ ps.model }}" selected>{{ ps.model }} (chargement de la liste…)</option>
+                    </select>
+                    <p class="opt-hint opt-model-warning" data-model-warning="{{ pid }}" style="display:none;color:#b45309;"></p>
+                </div>
+                <div class="opt-actions">
+                    <button type="button" class="opt-btn opt-btn-test" data-test-provider="{{ pid }}">⚡ Tester {{ info.label }}</button>
+                </div>
+                <div class="opt-test-result" data-test-result="{{ pid }}" style="display:none;"></div>
+            </fieldset>
+            {% endfor %}
 
             <!-- Buttons -->
             <div class="opt-actions">
                 <button type="submit" class="opt-btn opt-btn-save">💾 Enregistrer</button>
-                <button type="button" class="opt-btn opt-btn-test" id="opt-test-btn">⚡ Tester la connexion</button>
             </div>
         </form>
-
-        <!-- Test result area -->
-        <div class="opt-test-result" id="opt-test-result" style="display:none;"></div>
     </div>
 </section>
 
 <script>
 (function() {
-    var keyInput = document.getElementById('opt-api-key');
-    var testBtn = document.getElementById('opt-test-btn');
-    var resultDiv = document.getElementById('opt-test-result');
-    var modelSelect = document.getElementById('opt-model');
-    var tokenEl = document.getElementById('token-mammouth');
-    var resetBtn = document.getElementById('token-reset-mammouth');
     var countryGrid = document.getElementById('opt-country-grid');
+    var LABELS = { {% for pid, info in providers.items() %}{{ pid | tojson }}: {{ info.label | tojson }}{% if not loop.last %}, {% endif %}{% endfor %} };
+    function labelOf(pid) { return LABELS[pid] || pid; }
 
     document.querySelectorAll('[data-country-action]').forEach(function(button) {
         button.addEventListener('click', function() {
@@ -94,58 +108,123 @@
         });
     });
 
-    resetBtn.addEventListener('click', function() {
-        if (!confirm('Réinitialiser le compteur MAMMOUTH Token à 0 ?')) return;
-        fetch('{{ url_for("web.options_reset_tokens") }}', { method: 'POST' })
+    /* ---- Model lists (loaded asynchronously so the page never blocks) ---- */
+    document.querySelectorAll('[data-models-provider]').forEach(function(select) {
+        var pid = select.dataset.modelsProvider;
+        var saved = select.dataset.savedModel;
+        var warning = document.querySelector('[data-model-warning="' + pid + '"]');
+        fetch('{{ url_for("web.ai_models") }}?provider=' + encodeURIComponent(pid), { credentials: 'same-origin' })
             .then(function(r) { return r.json(); })
             .then(function(data) {
-                if (data.success) tokenEl.textContent = '0';
+                var models = data.models || [];
+                if (!models.length) {
+                    select.options[0].textContent = saved;
+                    warning.style.display = '';
+                    warning.textContent = '⚠️ Liste des modèles indisponible pour le moment.';
+                    return;
+                }
+                select.innerHTML = '';
+                var ids = models.map(function(m) { return m.id; });
+                if (saved && ids.indexOf(saved) === -1) {
+                    var opt = document.createElement('option');
+                    opt.value = saved;
+                    opt.textContent = '⚠️ ' + saved + ' (indisponible)';
+                    select.appendChild(opt);
+                    warning.style.display = '';
+                    warning.textContent = '⚠️ Le modèle « ' + saved + ' » n\'est pas dans la liste disponible — les appels risquent d\'échouer (404). Choisissez-en un autre.';
+                }
+                var groups = {};
+                models.forEach(function(m) {
+                    var opt = document.createElement('option');
+                    opt.value = m.id;
+                    opt.textContent = m.label || m.id;
+                    if (m.group) {
+                        if (!groups[m.group]) {
+                            groups[m.group] = document.createElement('optgroup');
+                            groups[m.group].label = m.group;
+                            select.appendChild(groups[m.group]);
+                        }
+                        groups[m.group].appendChild(opt);
+                    } else {
+                        select.appendChild(opt);
+                    }
+                });
+                select.value = saved || ids[0];
+            })
+            .catch(function() {
+                select.options[0].textContent = saved;
             });
+        select.addEventListener('change', function() { warning.style.display = 'none'; });
     });
 
-    testBtn.addEventListener('click', function() {
-        var key = keyInput.value.trim();
-        if (!key) {
+    /* ---- Token reset ---- */
+    document.querySelectorAll('[data-reset-provider]').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            var pid = btn.dataset.resetProvider;
+            if (!confirm('Réinitialiser le compteur ' + labelOf(pid) + ' à 0 ?')) return;
+            var fd = new FormData();
+            fd.append('provider', pid);
+            fetch('{{ url_for("web.options_reset_tokens") }}', { method: 'POST', body: fd })
+                .then(function(r) { return r.json(); })
+                .then(function(data) {
+                    if (data.success) document.getElementById('token-' + pid).textContent = '0';
+                });
+        });
+    });
+
+    /* ---- Connection test ---- */
+    document.querySelectorAll('[data-test-provider]').forEach(function(testBtn) {
+        var pid = testBtn.dataset.testProvider;
+        var original = testBtn.textContent;
+        var resultDiv = document.querySelector('[data-test-result="' + pid + '"]');
+        testBtn.addEventListener('click', function() {
+            var key = document.getElementById('opt-' + pid + '-api-key').value.trim();
+            var model = document.getElementById('opt-' + pid + '-model').value;
             resultDiv.style.display = '';
-            resultDiv.className = 'opt-test-result opt-test-error';
-            resultDiv.textContent = 'Veuillez entrer une clé API.';
-            return;
-        }
-        testBtn.disabled = true;
-        testBtn.textContent = '⏳ Test en cours…';
-        resultDiv.style.display = '';
-        resultDiv.className = 'opt-test-result opt-test-pending';
-        resultDiv.textContent = 'Connexion à Mammouth AI…';
-
-        var fd = new FormData();
-        fd.append('api_key', key);
-        fd.append('model', modelSelect.value);
-
-        fetch('{{ url_for("web.options_test") }}', { method: 'POST', body: fd })
-            .then(function(r) { return r.json(); })
-            .then(function(data) {
-                testBtn.disabled = false;
-                testBtn.textContent = '⚡ Tester la connexion';
-                if (data.success) {
-                    resultDiv.className = 'opt-test-result opt-test-success';
-                    resultDiv.innerHTML = '✅ <strong>Connexion réussie!</strong><br>' +
-                        'Modèle : ' + data.model + '<br>' +
-                        'Réponse : « ' + data.reply + ' »<br>' +
-                        'Tokens utilisés : ' + data.tokens;
-                    if (data.tokens_total !== undefined) {
-                        tokenEl.textContent = data.tokens_total;
-                    }
-                } else {
-                    resultDiv.className = 'opt-test-result opt-test-error';
-                    resultDiv.innerHTML = '❌ <strong>Échec</strong> — ' + data.error;
-                }
-            })
-            .catch(function(err) {
-                testBtn.disabled = false;
-                testBtn.textContent = '⚡ Tester la connexion';
+            if (!key) {
                 resultDiv.className = 'opt-test-result opt-test-error';
-                resultDiv.textContent = '❌ Erreur réseau : ' + err.message;
-            });
+                resultDiv.textContent = 'Veuillez entrer une clé API.';
+                return;
+            }
+            testBtn.disabled = true;
+            testBtn.textContent = '⏳ Test en cours…';
+            resultDiv.className = 'opt-test-result opt-test-pending';
+            resultDiv.textContent = 'Connexion à ' + labelOf(pid) + '…';
+
+            var fd = new FormData();
+            fd.append('provider', pid);
+            fd.append('api_key', key);
+            fd.append('model', model);
+
+            fetch('{{ url_for("web.options_test") }}', { method: 'POST', body: fd })
+                .then(function(r) { return r.json(); })
+                .then(function(data) {
+                    testBtn.disabled = false;
+                    testBtn.textContent = original;
+                    if (data.success) {
+                        resultDiv.className = 'opt-test-result opt-test-success';
+                        resultDiv.innerHTML = '✅ <strong>Connexion réussie!</strong><br>';
+                        resultDiv.appendChild(document.createTextNode('Modèle : ' + data.model));
+                        resultDiv.appendChild(document.createElement('br'));
+                        resultDiv.appendChild(document.createTextNode('Réponse : « ' + data.reply + ' »'));
+                        resultDiv.appendChild(document.createElement('br'));
+                        resultDiv.appendChild(document.createTextNode('Tokens utilisés : ' + data.tokens));
+                        if (data.tokens_total !== undefined) {
+                            document.getElementById('token-' + pid).textContent = data.tokens_total;
+                        }
+                    } else {
+                        resultDiv.className = 'opt-test-result opt-test-error';
+                        resultDiv.innerHTML = '❌ <strong>Échec</strong> — ';
+                        resultDiv.appendChild(document.createTextNode(data.error));
+                    }
+                })
+                .catch(function(err) {
+                    testBtn.disabled = false;
+                    testBtn.textContent = original;
+                    resultDiv.className = 'opt-test-result opt-test-error';
+                    resultDiv.textContent = '❌ Erreur réseau : ' + err.message;
+                });
+        });
     });
 })();
 </script>

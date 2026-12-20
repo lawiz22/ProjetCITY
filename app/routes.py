@@ -394,6 +394,12 @@ def _parse_country_periods(details_text: str, pop_data: list[dict]) -> list[dict
     return periods
 
 
+@web.route("/healthz")
+def healthz() -> Response:
+    """Lightweight liveness probe for Railway (no DB / template work)."""
+    return Response("ok", mimetype="text/plain")
+
+
 @web.route("/")
 def dashboard() -> str:
     service = AnalyticsService()
@@ -785,7 +791,7 @@ def city_auto_assign(city_slug: str) -> Response:
     """Ask the AI to resolve the country + region (in French) of a city and
     update dim_city so it links properly to dim_country / dim_region."""
     from .db import get_db
-    from .services.mammouth_ai import load_settings, generate_city
+    from .services.ai_service import load_settings, generate_city
     from .services.city_import import normalize_country_name_fr, normalize_region_name_fr, REGION_ALIASES
     import json as _json
 
@@ -800,7 +806,7 @@ def city_auto_assign(city_slug: str) -> Response:
     settings = load_settings()
     api_key = settings.get("api_key", "")
     if not api_key:
-        return jsonify({"success": False, "error": "Aucune clé API Mammouth configurée."})
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
     model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
 
     known_country = row["country"] if _is_dashboard_country_name(row["country"]) else ""
@@ -1324,7 +1330,7 @@ def country_regions_list(country_slug: str) -> Response:
 def country_regions_list_generate(country_slug: str) -> Response:
     """Ask Mammouth to enumerate the main regions/provinces/states of the country."""
     from .db import get_db
-    from .services.mammouth_ai import load_settings, generate_city
+    from .services.ai_service import load_settings, generate_city
     from .services.country_regions import parse_regions_reply, save_country_regions
     from .services.city_import import normalize_region_name_fr
 
@@ -1339,7 +1345,7 @@ def country_regions_list_generate(country_slug: str) -> Response:
     settings = load_settings()
     api_key = settings.get("api_key", "")
     if not api_key:
-        return jsonify({"success": False, "error": "Aucune clé API Mammouth configurée."})
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
     model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
 
     prompt = (
@@ -1417,7 +1423,7 @@ def country_regions_list_save(country_slug: str) -> Response:
 def country_regions_list_create_region(country_slug: str) -> Response:
     """Run the full 3-step AI generation for a single region belonging to the country."""
     from .db import get_db
-    from .services.mammouth_ai import load_settings, generate_city, load_prompt
+    from .services.ai_service import load_settings, generate_city, load_prompt
 
     region_name = (request.form.get("region_name") or "").strip()
     if not region_name:
@@ -1434,7 +1440,7 @@ def country_regions_list_create_region(country_slug: str) -> Response:
     settings = load_settings()
     api_key = settings.get("api_key", "")
     if not api_key:
-        return jsonify({"success": False, "error": "Aucune clé API Mammouth configurée."})
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
     model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
     prompt_input = f"{region_name}, {country_name}"
     messages: list[str] = []
@@ -4904,7 +4910,7 @@ def geo_coverage_expand_ref():
     import json as _json
     from .db import get_db
     from .services.city_import import REGION_ALIASES, _COUNTRY_ISO2
-    from .services.mammouth_ai import load_settings, generate_city
+    from .services.ai_service import load_settings, generate_city
 
     region = request.form.get("region", "").strip()
     country = request.form.get("country", "").strip()
@@ -4944,9 +4950,9 @@ def geo_coverage_expand_ref():
 
     settings = load_settings()
     api_key = settings.get("api_key", "")
-    model = settings.get("model", "")
+    model = request.form.get("model", "").strip() or settings.get("model", "")
     if not api_key:
-        return jsonify(success=False, error="Clé API non configurée"), 500
+        return jsonify(success=False, error=f"Clé API {settings.get('provider_label', 'IA')} non configurée"), 500
 
     new_cities: list[dict] = []
     TARGET = 20
@@ -5151,7 +5157,7 @@ def geo_coverage_expand_regions():
     import json as _json
     from .db import get_db
     from .services.city_import import REGION_ALIASES, _COUNTRY_ISO2, slugify, normalize_region_name_fr
-    from .services.mammouth_ai import load_settings, generate_city
+    from .services.ai_service import load_settings, generate_city
 
     country = request.form.get("country", "").strip()
     if not country:
@@ -5185,9 +5191,9 @@ def geo_coverage_expand_regions():
 
     settings = load_settings()
     api_key = settings.get("api_key", "")
-    model = settings.get("model", "")
+    model = request.form.get("model", "").strip() or settings.get("model", "")
     if not api_key:
-        return jsonify(success=False, error="Clé API non configurée"), 500
+        return jsonify(success=False, error=f"Clé API {settings.get('provider_label', 'IA')} non configurée"), 500
 
     TARGET = 20
     new_regions: list[dict[str, str]] = []
@@ -5326,11 +5332,10 @@ def reference_population() -> str:
 @web.route("/options", methods=["GET"])
 @collaborator_required
 def options() -> str:
-    from .services.mammouth_ai import load_settings, fetch_models
+    from .services.ai_service import PROVIDERS, get_default_provider, load_provider_settings
     from .services.app_state import load_json_setting
 
-    settings = load_settings()
-    models = fetch_models()
+    provider_settings = {pid: load_provider_settings(pid) for pid in PROVIDERS}
     countries = _dashboard_country_options()
     saved = load_json_setting("dashboard_settings", {"countries": None})
     saved_values = saved.get("countries")
@@ -5341,8 +5346,9 @@ def options() -> str:
     return render_template(
         "web/options.html",
         page_title="Options",
-        settings=settings,
-        models=models,
+        providers=PROVIDERS,
+        provider_settings=provider_settings,
+        default_provider=get_default_provider(),
         countries=countries,
         dashboard_countries=dashboard_countries,
     )
@@ -5351,10 +5357,8 @@ def options() -> str:
 @web.route("/ai-lab")
 @collaborator_required
 def ai_lab() -> str:
-    from .services.mammouth_ai import load_settings, fetch_models, load_prompt
+    from .services.ai_service import load_prompt
 
-    settings = load_settings()
-    models = fetch_models()
     prompt_city = load_prompt("city_data_step1.txt")
     prompt_details = load_prompt("city_data_step2.txt")
     prompt_fiche = load_prompt("city_data_step3.txt")
@@ -5458,8 +5462,6 @@ def ai_lab() -> str:
     return render_template(
         "web/ai_lab.html",
         page_title="AI Lab",
-        settings=settings,
-        models=models,
         prompt_city=prompt_city,
         prompt_details=prompt_details,
         prompt_fiche=prompt_fiche,
@@ -5516,14 +5518,25 @@ def ai_lab() -> str:
 @web.route("/options/save", methods=["POST"])
 @collaborator_required
 def options_save() -> Response:
-    from .services.mammouth_ai import load_settings, save_settings
+    from .services.ai_service import PROVIDERS, load_provider_settings, save_provider_settings, set_default_provider
     from .services.app_state import save_json_setting
-    from .db import get_db
 
-    settings = load_settings()
-    settings["api_key"] = request.form.get("api_key", "").strip()
-    settings["model"] = request.form.get("model", "gpt-4.1-mini").strip()
-    save_settings(settings)
+    for pid in PROVIDERS:
+        key_field, model_field = f"{pid}_api_key", f"{pid}_model"
+        # Legacy single-provider form fields (api_key / model) map to Mammouth.
+        if pid == "mammouth" and key_field not in request.form and "api_key" in request.form:
+            key_field, model_field = "api_key", "model"
+        if key_field not in request.form and model_field not in request.form:
+            continue
+        settings = load_provider_settings(pid)
+        if key_field in request.form:
+            settings["api_key"] = request.form.get(key_field, "").strip()
+        model = request.form.get(model_field, "").strip()
+        if model:
+            settings["model"] = model
+        save_provider_settings(settings, pid)
+    if request.form.get("default_provider"):
+        set_default_provider(request.form["default_provider"])
     available_countries = {option["value"] for option in _dashboard_country_options()}
     selected_countries = [
         country for country in request.form.getlist("dashboard_country")
@@ -5538,39 +5551,60 @@ def options_save() -> Response:
 @web.route("/options/test", methods=["POST"])
 @collaborator_required
 def options_test() -> Response:
-    from .services.mammouth_ai import test_connection
+    from .services.ai_service import get_provider_info, load_provider_settings, resolve_provider, test_connection
 
+    provider = resolve_provider()
+    info = get_provider_info(provider)
     api_key = request.form.get("api_key", "").strip()
-    model = request.form.get("model", "gpt-4.1-mini").strip()
+    model = request.form.get("model", "").strip() or info["default_model"]
     if not api_key:
-        return jsonify({"success": False, "error": "Aucune clé API fournie."})
-    result = test_connection(api_key, model)
+        return jsonify({"success": False, "error": f"Aucune clé API {info['label']} fournie."})
+    result = test_connection(api_key, model, provider)
     if result.get("success"):
-        from .services.mammouth_ai import load_settings
-        result["tokens_total"] = load_settings().get("tokens_used", 0)
+        result["tokens_total"] = load_provider_settings(provider).get("tokens_used", 0)
     return jsonify(result)
 
 
 @web.route("/options/reset-tokens", methods=["POST"])
 @collaborator_required
 def options_reset_tokens() -> Response:
-    from .services.mammouth_ai import reset_tokens
-    reset_tokens()
-    log_action("update", "settings", None, "Compteur de tokens réinitialisé")
-    return jsonify({"success": True, "tokens_used": 0})
+    from .services.ai_service import get_provider_info, reset_tokens, resolve_provider
+    provider = resolve_provider()
+    reset_tokens(provider)
+    log_action("update", "settings", None, f"Compteur de tokens {get_provider_info(provider)['label']} réinitialisé")
+    return jsonify({"success": True, "tokens_used": 0, "provider": provider})
+
+
+@web.route("/ai/models", methods=["GET"])
+@editor_required
+def ai_models() -> Response:
+    """Chat-capable models for a provider (``?provider=mammouth|openrouter``)."""
+    from .services.ai_service import fetch_models, load_provider_settings, resolve_provider
+
+    provider = resolve_provider()
+    settings = load_provider_settings(provider)
+    models = fetch_models(provider, settings.get("api_key", ""))
+    return jsonify({
+        "success": bool(models),
+        "provider": provider,
+        "default_model": settings.get("model", ""),
+        "has_key": bool(settings.get("api_key")),
+        "models": models,
+        "error": "" if models else "Impossible de récupérer la liste des modèles.",
+    })
 
 
 @web.route("/options/generate", methods=["POST"])
 @collaborator_required
 def options_generate() -> Response:
-    from .services.mammouth_ai import load_settings, generate_city
+    from .services.ai_service import load_settings, generate_city
 
     settings = load_settings()
     api_key = settings.get("api_key", "")
     if not api_key:
         return jsonify({"success": False, "error": "Aucune clé API configurée. Enregistrez d'abord votre clé."})
 
-    model = request.form.get("model", settings.get("model", "gpt-4.1-mini")).strip()
+    model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
     city_input = request.form.get("city_input", "").strip()
     prompt_text = request.form.get("prompt_text", "").strip()
 
@@ -5590,16 +5624,16 @@ def options_generate() -> Response:
 @editor_required
 def ai_lab_suggest_city() -> Response:
     """Ask Mammouth to suggest a city not yet in the DB, prioritizing missing regions."""
-    from .services.mammouth_ai import load_settings, generate_city
+    from .services.ai_service import load_settings, generate_city
     from .db import get_db
     import random
 
     settings = load_settings()
     api_key = settings.get("api_key", "")
     if not api_key:
-        return jsonify({"success": False, "error": "Aucune clé API configurée."})
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
 
-    model = request.form.get("model", settings.get("model", "gpt-4.1-mini")).strip()
+    model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
     filter_country = request.form.get("country", "").strip()
     filter_region = request.form.get("region", "").strip()
 
@@ -5966,15 +6000,15 @@ def ai_lab_country_import() -> Response:
 @editor_required
 def ai_lab_suggest_country() -> Response:
     """Ask Mammouth to suggest a random country not yet in the DB."""
-    from .services.mammouth_ai import load_settings, generate_city
+    from .services.ai_service import load_settings, generate_city
     from .db import get_db
 
     settings = load_settings()
     api_key = settings.get("api_key", "")
     if not api_key:
-        return jsonify({"success": False, "error": "Aucune clé API configurée."})
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
 
-    model = request.form.get("model", settings.get("model", "gpt-4.1-mini")).strip()
+    model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
     conn = get_db()
 
     existing_rows = conn.execute(
@@ -6163,7 +6197,7 @@ def ai_lab_regen_step() -> Response:
     Form fields: entity_type, slug, step, model (optional).
     """
     from .db import get_db
-    from .services.mammouth_ai import load_settings, generate_city, load_prompt
+    from .services.ai_service import load_settings, generate_city, load_prompt
 
     entity_type = request.form.get("entity_type", "").strip().lower()
     slug = request.form.get("slug", "").strip()
@@ -6179,7 +6213,7 @@ def ai_lab_regen_step() -> Response:
     settings = load_settings()
     api_key = settings.get("api_key", "")
     if not api_key:
-        return jsonify({"success": False, "error": "Aucune clé API Mammouth configurée."})
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
     model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
 
     conn = get_db()
@@ -6476,15 +6510,15 @@ def ai_lab_fetch_media() -> Response:
 @editor_required
 def ai_lab_suggest_region() -> Response:
     """Ask Mammouth to suggest a region/province not yet in the DB for a given country."""
-    from .services.mammouth_ai import load_settings, generate_city
+    from .services.ai_service import load_settings, generate_city
     from .db import get_db
 
     settings = load_settings()
     api_key = settings.get("api_key", "")
     if not api_key:
-        return jsonify({"success": False, "error": "Aucune clé API configurée."})
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
 
-    model = request.form.get("model", settings.get("model", "gpt-4.1-mini")).strip()
+    model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
     country = request.form.get("country", "").strip()
     conn = get_db()
 
@@ -6529,16 +6563,16 @@ def ai_lab_suggest_region() -> Response:
 @editor_required
 def ai_lab_suggest_event() -> Response:
     """Ask Mammouth to suggest a historical event not yet in the DB."""
-    from .services.mammouth_ai import load_settings, generate_city
+    from .services.ai_service import load_settings, generate_city
     from .services.event_service import CATEGORY_LABELS
     from .db import get_db
 
     settings = load_settings()
     api_key = settings.get("api_key", "")
     if not api_key:
-        return jsonify({"success": False, "error": "Aucune clé API configurée."})
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
 
-    model = request.form.get("model", settings.get("model", "gpt-4.1-mini")).strip()
+    model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
     filter_country  = request.form.get("country", "").strip()
     filter_region   = request.form.get("region", "").strip()
     filter_category = request.form.get("category", "").strip()
@@ -6659,16 +6693,16 @@ def ai_lab_refine_event_load(event_slug: str) -> Response:
 @editor_required
 def ai_lab_refine_event_generate() -> Response:
     """Generate a refined version of an event via AI."""
-    from .services.mammouth_ai import load_settings, generate_city
+    from .services.ai_service import load_settings, generate_city
     from .db import get_db
     from .services.event_service import get_event
 
     settings = load_settings()
     api_key = settings.get("api_key", "")
     if not api_key:
-        return jsonify({"success": False, "error": "Aucune clé API configurée."})
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
 
-    model = request.form.get("model", settings.get("model", "gpt-4.1-mini")).strip()
+    model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
     event_slug = request.form.get("event_slug", "").strip()
     prompt_text = request.form.get("prompt_text", "").strip()
 
@@ -6722,16 +6756,16 @@ def ai_lab_refine_event_generate() -> Response:
 @editor_required
 def ai_lab_refine_event_synthesize() -> Response:
     """Ask AI to reconcile the original and refined event versions."""
-    from .services.mammouth_ai import load_settings, generate_city, load_prompt
+    from .services.ai_service import load_settings, generate_city, load_prompt
     from .db import get_db
     from .services.event_service import get_event
 
     settings = load_settings()
     api_key = settings.get("api_key", "")
     if not api_key:
-        return jsonify({"success": False, "error": "Aucune clé API configurée."})
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
 
-    model = request.form.get("model", settings.get("model", "gpt-4.1-mini")).strip()
+    model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
     event_slug = request.form.get("event_slug", "").strip()
     new_text = request.form.get("new_text", "").strip()
 
@@ -7147,16 +7181,16 @@ def event_photo_import_web(event_slug: str) -> Response:
 @editor_required
 def ai_lab_suggest_person() -> Response:
     """Ask Mammouth to suggest a historical figure not yet in the DB."""
-    from .services.mammouth_ai import load_settings, generate_city
+    from .services.ai_service import load_settings, generate_city
     from .services.person_service import CATEGORY_LABELS
     from .db import get_db
 
     settings = load_settings()
     api_key = settings.get("api_key", "")
     if not api_key:
-        return jsonify({"success": False, "error": "Aucune clé API configurée."})
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
 
-    model = request.form.get("model", settings.get("model", "gpt-4.1-mini")).strip()
+    model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
     filter_country  = request.form.get("country", "").strip()
     filter_region   = request.form.get("region", "").strip()
     filter_category = request.form.get("category", "").strip()
@@ -7278,16 +7312,16 @@ def ai_lab_refine_person_load(person_slug: str) -> Response:
 @editor_required
 def ai_lab_refine_person_generate() -> Response:
     """Generate a refined version of a person via AI."""
-    from .services.mammouth_ai import load_settings, generate_city
+    from .services.ai_service import load_settings, generate_city
     from .db import get_db
     from .services.person_service import get_person
 
     settings = load_settings()
     api_key = settings.get("api_key", "")
     if not api_key:
-        return jsonify({"success": False, "error": "Aucune clé API configurée."})
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
 
-    model = request.form.get("model", settings.get("model", "gpt-4.1-mini")).strip()
+    model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
     person_slug = request.form.get("person_slug", "").strip()
     prompt_text = request.form.get("prompt_text", "").strip()
 
@@ -7348,16 +7382,16 @@ def ai_lab_refine_person_generate() -> Response:
 @editor_required
 def ai_lab_refine_person_synthesize() -> Response:
     """Ask AI to reconcile the original and refined person versions."""
-    from .services.mammouth_ai import load_settings, generate_city, load_prompt
+    from .services.ai_service import load_settings, generate_city, load_prompt
     from .db import get_db
     from .services.person_service import get_person
 
     settings = load_settings()
     api_key = settings.get("api_key", "")
     if not api_key:
-        return jsonify({"success": False, "error": "Aucune clé API configurée."})
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
 
-    model = request.form.get("model", settings.get("model", "gpt-4.1-mini")).strip()
+    model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
     person_slug = request.form.get("person_slug", "").strip()
     new_text = request.form.get("new_text", "").strip()
 
@@ -7732,16 +7766,16 @@ def person_photo_import_web(person_slug: str) -> Response:
 @editor_required
 def ai_lab_suggest_monument() -> Response:
     """Ask Mammouth to suggest a monument not yet in the DB."""
-    from .services.mammouth_ai import load_settings, generate_city
+    from .services.ai_service import load_settings, generate_city
     from .services.monument_service import CATEGORY_LABELS
     from .db import get_db
 
     settings = load_settings()
     api_key = settings.get("api_key", "")
     if not api_key:
-        return jsonify({"success": False, "error": "Aucune clé API configurée."})
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
 
-    model = request.form.get("model", settings.get("model", "gpt-4.1-mini")).strip()
+    model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
     filter_country  = request.form.get("country", "").strip()
     filter_region   = request.form.get("region", "").strip()
     filter_category = request.form.get("category", "").strip()
@@ -7863,16 +7897,16 @@ def ai_lab_refine_monument_load(monument_slug: str) -> Response:
 @editor_required
 def ai_lab_refine_monument_generate() -> Response:
     """Generate a refined version of a monument via AI."""
-    from .services.mammouth_ai import load_settings, generate_city
+    from .services.ai_service import load_settings, generate_city
     from .db import get_db
     from .services.monument_service import get_monument
 
     settings = load_settings()
     api_key = settings.get("api_key", "")
     if not api_key:
-        return jsonify({"success": False, "error": "Aucune clé API configurée."})
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
 
-    model = request.form.get("model", settings.get("model", "gpt-4.1-mini")).strip()
+    model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
     monument_slug = request.form.get("monument_slug", "").strip()
     prompt_text = request.form.get("prompt_text", "").strip()
 
@@ -7933,16 +7967,16 @@ def ai_lab_refine_monument_generate() -> Response:
 @editor_required
 def ai_lab_refine_monument_synthesize() -> Response:
     """Ask AI to reconcile the original and refined monument versions."""
-    from .services.mammouth_ai import load_settings, generate_city, load_prompt
+    from .services.ai_service import load_settings, generate_city, load_prompt
     from .db import get_db
     from .services.monument_service import get_monument
 
     settings = load_settings()
     api_key = settings.get("api_key", "")
     if not api_key:
-        return jsonify({"success": False, "error": "Aucune clé API configurée."})
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
 
-    model = request.form.get("model", settings.get("model", "gpt-4.1-mini")).strip()
+    model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
     monument_slug = request.form.get("monument_slug", "").strip()
     new_text = request.form.get("new_text", "").strip()
 
@@ -8036,16 +8070,16 @@ def ai_lab_refine_monument_save() -> Response:
 @editor_required
 def ai_lab_suggest_legend() -> Response:
     """Ask Mammouth to suggest a legend/unexplained event not yet in the DB."""
-    from .services.mammouth_ai import load_settings, generate_city
+    from .services.ai_service import load_settings, generate_city
     from .services.legend_service import CATEGORY_LABELS, TYPE_LABELS
     from .db import get_db
 
     settings = load_settings()
     api_key = settings.get("api_key", "")
     if not api_key:
-        return jsonify({"success": False, "error": "Aucune clé API configurée."})
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
 
-    model = request.form.get("model", settings.get("model", "gpt-4.1-mini")).strip()
+    model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
     filter_country  = request.form.get("country", "").strip()
     filter_region   = request.form.get("region", "").strip()
     filter_city     = request.form.get("city", "").strip()
@@ -8182,16 +8216,16 @@ def ai_lab_refine_legend_load(legend_slug: str) -> Response:
 @editor_required
 def ai_lab_refine_legend_generate() -> Response:
     """Generate a refined version of a legend via AI."""
-    from .services.mammouth_ai import load_settings, generate_city
+    from .services.ai_service import load_settings, generate_city
     from .db import get_db
     from .services.legend_service import get_legend
 
     settings = load_settings()
     api_key = settings.get("api_key", "")
     if not api_key:
-        return jsonify({"success": False, "error": "Aucune clé API configurée."})
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
 
-    model = request.form.get("model", settings.get("model", "gpt-4.1-mini")).strip()
+    model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
     legend_slug = request.form.get("legend_slug", "").strip()
     prompt_text = request.form.get("prompt_text", "").strip()
 
@@ -8393,15 +8427,15 @@ def ai_lab_refine_city_load(city_slug: str) -> Response:
 @editor_required
 def ai_lab_refine_city_generate() -> Response:
     """Generate a refined version of a city's population data via AI."""
-    from .services.mammouth_ai import load_settings, generate_city
+    from .services.ai_service import load_settings, generate_city
     from .db import get_db
 
     settings = load_settings()
     api_key = settings.get("api_key", "")
     if not api_key:
-        return jsonify({"success": False, "error": "Aucune clé API configurée."})
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
 
-    model = request.form.get("model", settings.get("model", "gpt-4.1-mini")).strip()
+    model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
     city_slug = request.form.get("city_slug", "").strip()
     prompt_text = request.form.get("prompt_text", "").strip()
 
@@ -8425,15 +8459,15 @@ def ai_lab_refine_city_generate() -> Response:
 @editor_required
 def ai_lab_refine_city_synthesize() -> Response:
     """Ask AI to reconcile the original and refined city versions."""
-    from .services.mammouth_ai import load_settings, generate_city, load_prompt
+    from .services.ai_service import load_settings, generate_city, load_prompt
     from .db import get_db
 
     settings = load_settings()
     api_key = settings.get("api_key", "")
     if not api_key:
-        return jsonify({"success": False, "error": "Aucune clé API configurée."})
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
 
-    model = request.form.get("model", settings.get("model", "gpt-4.1-mini")).strip()
+    model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
     city_slug = request.form.get("city_slug", "").strip()
     new_text = request.form.get("new_text", "").strip()
 
@@ -8707,15 +8741,15 @@ def ai_lab_refine_region_load(region_slug: str) -> Response:
 @editor_required
 def ai_lab_refine_region_generate() -> Response:
     """Generate a refined version of a region's population data via AI."""
-    from .services.mammouth_ai import load_settings, generate_city
+    from .services.ai_service import load_settings, generate_city
     from .db import get_db
 
     settings = load_settings()
     api_key = settings.get("api_key", "")
     if not api_key:
-        return jsonify({"success": False, "error": "Aucune clé API configurée."})
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
 
-    model = request.form.get("model", settings.get("model", "gpt-4.1-mini")).strip()
+    model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
     region_slug = request.form.get("region_slug", "").strip()
     prompt_text = request.form.get("prompt_text", "").strip()
 
@@ -8739,15 +8773,15 @@ def ai_lab_refine_region_generate() -> Response:
 @editor_required
 def ai_lab_refine_region_synthesize() -> Response:
     """Ask AI to reconcile the original and refined region versions."""
-    from .services.mammouth_ai import load_settings, generate_city, load_prompt
+    from .services.ai_service import load_settings, generate_city, load_prompt
     from .db import get_db
 
     settings = load_settings()
     api_key = settings.get("api_key", "")
     if not api_key:
-        return jsonify({"success": False, "error": "Aucune clé API configurée."})
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
 
-    model = request.form.get("model", settings.get("model", "gpt-4.1-mini")).strip()
+    model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
     region_slug = request.form.get("region_slug", "").strip()
     new_text = request.form.get("new_text", "").strip()
 
@@ -9009,15 +9043,15 @@ def ai_lab_refine_country_load(country_slug: str) -> Response:
 @editor_required
 def ai_lab_refine_country_generate() -> Response:
     """Generate a refined version of a country's population data via AI."""
-    from .services.mammouth_ai import load_settings, generate_city
+    from .services.ai_service import load_settings, generate_city
     from .db import get_db
 
     settings = load_settings()
     api_key = settings.get("api_key", "")
     if not api_key:
-        return jsonify({"success": False, "error": "Aucune clé API configurée."})
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
 
-    model = request.form.get("model", settings.get("model", "gpt-4.1-mini")).strip()
+    model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
     country_slug = request.form.get("country_slug", "").strip()
     prompt_text = request.form.get("prompt_text", "").strip()
 
@@ -9041,15 +9075,15 @@ def ai_lab_refine_country_generate() -> Response:
 @editor_required
 def ai_lab_refine_country_synthesize() -> Response:
     """Ask AI to reconcile the original and refined country versions."""
-    from .services.mammouth_ai import load_settings, generate_city, load_prompt
+    from .services.ai_service import load_settings, generate_city, load_prompt
     from .db import get_db
 
     settings = load_settings()
     api_key = settings.get("api_key", "")
     if not api_key:
-        return jsonify({"success": False, "error": "Aucune clé API configurée."})
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
 
-    model = request.form.get("model", settings.get("model", "gpt-4.1-mini")).strip()
+    model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
     country_slug = request.form.get("country_slug", "").strip()
     new_text = request.form.get("new_text", "").strip()
 
