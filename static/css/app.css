@@ -170,7 +170,8 @@ html.sidebar-pre-collapsed .site-shell {
     width: min(100%, 220px);
     height: auto;
 }
-:root[data-theme='dark'] .brand img {
+:root[data-theme='dark'] .brand img,
+:root[data-theme='dark'] .dashboard-title img {
     background: #fcf5ea;
     border-radius: 10px;
     padding: 4px 8px;
@@ -598,13 +599,13 @@ button {
     width: 100%;
 }
 .dashboard-title {
-    margin: 0;
-    color: var(--ink);
-    font-family: "Space Grotesk", sans-serif;
-    font-size: clamp(1.8rem, 3vw, 2.65rem) !important;
-    font-weight: 400;
-    line-height: 1.05;
-    letter-spacing: 0;
+    width: min(100%, 280px);
+    min-width: 0;
+}
+.dashboard-title img {
+    display: block;
+    width: 100%;
+    height: auto;
 }
 .dashboard-summary {
     display: flex;
