@@ -33,6 +33,24 @@
     {% for l in options %}<a href="{{ url_for('translations.index',lang=l.code,kind=kind,ident=ident) }}">{{ l.name }} · {{ states[l.state] }}</a>{% endfor %}
     {% if editable %}<a href="{{ url_for('jobs.index',lang=lang,kind=kind) }}">Traduire par lots →</a>{% endif %}
   </nav>
+  {% if starter %}
+  <details>
+    <summary>Première passe anglaise · {{ starter|length }} propositions sans frais</summary>
+    <p>Menus et commandes communes, sans appel IA. Les clés ayant déjà un historique sont exclues. Chaque proposition restera à valider.</p>
+    <div style="max-height:22rem;overflow:auto">
+      <table>
+        <thead><tr><th>Clé</th><th>Français</th><th>Anglais</th></tr></thead>
+        <tbody>{% for suggestion in starter %}
+          <tr><td><small>{{ suggestion.key }}</small></td><td lang="fr">{{ suggestion.source }}</td><td lang="en">{{ suggestion.target }}</td></tr>
+        {% endfor %}</tbody>
+      </table>
+    </div>
+    <form method="post">{{ hidden() }}
+      <input type="hidden" name="preview" value="{{ starter_digest }}">
+      <button name="action" value="english_starter">Importer les propositions anglaises</button>
+    </form>
+  </details>
+  {% endif %}
   {% if admin %}
   <details>
     <summary>Langues, réviseurs et glossaire · {{ language.name }}</summary>

@@ -8,7 +8,7 @@ from flask import (Blueprint, abort, before_render_template, flash, g, redirect,
 from werkzeug.routing import BaseConverter
 
 from .db import get_db
-from .services import translation_catalog, translation_content, translations as tx
+from .services import english_starter, translation_catalog, translation_content, translations as tx
 from .services.audit import log_action
 from .translation_jobs import jobs
 
@@ -175,6 +175,12 @@ def update():
             lang = _configure(lang, action)
         elif not tx.can_edit(lang):
             abort(403)
+        elif action == "english_starter":
+            if not (tx.role() == "admin" and lang == "en" and kind == "ui" and ident == 0):
+                abort(403)
+            count = english_starter.import_proposals(form["preview"])
+            flash(f"{count} propositions importées. Aucune publication automatique.", "success")
+            return redirect(url_for(".index", lang="en", kind="ui", status="pending"))
         elif action == "generate":
             tx.generate(lang, kind, ident, [form["key"]], form["provider"], form["model"])
         elif action == "generate_fiche" and kind != "ui":
@@ -220,6 +226,9 @@ def index():
     choices = translation_content.candidates(kind, request.args.get("country", ""),
                                               request.args.get("region", "")) if kind != "ui" else []
     items = tx.sections(lang, kind, ident) if ident or kind == "ui" else []
+    starter, digest = [], ""
+    if admin and lang == "en" and kind == "ui" and tx.can_edit(lang):
+        starter, digest = english_starter.preview(items)
     counts = Counter(r["status"] for r in items)
     status, query = request.args.get("status", ""), request.args.get("q", "").casefold()
     filtered = [r for r in items if (not status or r["status"] == status)
@@ -243,4 +252,5 @@ def index():
         options=options, language=tx.language(lang), lang=lang, kind=kind, ident=ident, kinds=tx.KINDS,
         users=users, terms=tx.glossary(lang), choices=choices, queue=queue, items=visible,
         counts=counts, total=len(items), status=status, q=query, page=page, more=len(filtered)>page*25,
-        history=history, reviewer=tx.can_review(lang), editable=tx.can_edit(lang))
+        history=history, reviewer=tx.can_review(lang), editable=tx.can_edit(lang),
+        starter=starter, starter_digest=digest)

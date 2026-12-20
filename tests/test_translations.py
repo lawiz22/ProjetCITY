@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from flask import g
 
@@ -38,6 +40,30 @@ def test_city_preview_and_pdf(translator):
     pdf = translator.get("/en/cities/montreal/export/pdf")
     assert pdf.status_code == 200 and pdf.data.startswith(b"%PDF-")
     assert pdf.headers["Content-Language"] == "en"
+
+
+def test_english_starter_is_manual_and_preserves_history(translator, db_conn, monkeypatch):
+    from app.services import translations as tx
+    monkeypatch.setattr(tx.ai_service, "chat_completion", lambda *a, **k: pytest.fail("Paid call"))
+    url = "/translations/?lang=en"
+    page = translator.get(url).get_data(as_text=True)
+    digest = re.search(r'name="preview" value="([a-f0-9]+)"', page)[1]
+    with translator.session_transaction() as s:
+        form = dict(csrf=s["translation_token"], lang="en", kind="ui", ident=0,
+                    action="english_starter", preview=digest)
+    query = "SELECT * FROM translation_revision WHERE lang='en' AND kind='ui'"
+    assert not db_conn.execute(query).fetchall()
+    assert translator.post(url, data={**form, "lang": "fr"}).status_code == 403
+    translator.post(url, data={**form, "preview": "expired"})
+    assert not db_conn.execute(query).fetchall()
+    response = translator.post(url, data=form)
+    assert "status=pending" in response.location
+    rows = db_conn.execute(query).fetchall()
+    assert all(r["action"] == "ai" and r["tokens"] == 0 and r["agent"] for r in rows)
+    assert any(r["source"] == "Villes" and r["target"] == "Cities" for r in rows)
+    assert b"Importer les propositions anglaises" not in translator.get(url).data
+    translator.post(url, data=form)
+    assert len(db_conn.execute(query).fetchall()) == len(rows)
 
 
 def test_translation_publication(app, translator, monkeypatch):

@@ -87,7 +87,11 @@ n'est lancée au démarrage ni pendant la consultation.
 1. Dans **Langues et traductions** (`/translations/`), un administrateur peut
    créer une langue, choisir le sens de lecture, attribuer les réviseurs et
    saisir le glossaire. Les éditeurs et collaborateurs peuvent proposer des textes.
-2. Choisir **Traduire par lots** → **Interface**. Choisir un fournisseur et
+2. Pour l’anglais, un administrateur peut ouvrir **Interface et PDF → Première
+   passe anglaise**, vérifier l’aperçu puis **Importer les propositions anglaises**.
+   Ce catalogue local ne coûte aucun jeton et ne touche qu’aux clés sans historique.
+   L’import ne publie rien. Pour le reste, choisir **Traduire par lots** →
+   **Interface et PDF**, puis un fournisseur et
    son modèle, vérifier l'aperçu avant de lancer. Garder la page ouverte.
    Les propositions sont enregistrées par groupe de clés. Fermer la page
    interrompt les nouvelles demandes, sans annuler celle déjà envoyée.
