@@ -37,13 +37,13 @@
 .tx .tx-section article {margin-top:.6rem}
 .tx pre {white-space:pre-wrap;overflow:auto;max-height:16rem;overflow-wrap:anywhere}
 .tx button:disabled {opacity:.55;cursor:wait}
-.tx #tx-feedback:not(:empty) [role=status] {font-weight:700}
-.tx #tx-feedback progress {width:100%;accent-color:#d6a000}
+.tx .tx-feedback [role=status] {font-weight:700}
+.tx .tx-feedback progress {width:100%;accent-color:#d6a000}
 .tx .tx-pending {color:#624600;background:#ffe575;padding:.15rem .4rem;border-radius:.4rem}
 .tx .tx-ok {color:#096339;background:#dcfae8;padding:.15rem .4rem;border-radius:.4rem}
 .tx .tx-error {color:#952421;background:#ffe6e3;padding:.3rem .5rem;border-radius:.4rem}
 .tx .tx-running {color:#114e8c;background:#dbedff;padding:.3rem .5rem;border-radius:.4rem}
-.tx #tx-log {max-height:14rem;overflow:auto;line-height:1.7}
+.tx .tx-log {max-height:14rem;overflow:auto;line-height:1.7}
 .tx #tx-status {border-left:4px solid #3296ab;padding:.8rem;background:#3296ab12}
 .tx #tx-status h2 {margin:0 0 .4rem}
 </style>
@@ -68,10 +68,10 @@
     </form>
     {% endif %}
   </div>
-  <div id="tx-feedback">
+  <div id="tx-feedback" class="tx-feedback">
     <div role="status" aria-live="polite"></div>
     <progress hidden value="0"></progress>
-    <div id="tx-log"></div>
+    <div class="tx-log"></div>
     <details hidden><summary>Requête IA</summary><pre></pre></details>
   </div>
   {% endif %}

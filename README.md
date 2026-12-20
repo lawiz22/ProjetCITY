@@ -121,6 +121,9 @@ n'est lancée au démarrage ni pendant la consultation.
    **Tout déplier** et **Tout replier** agissent sur les sections affichées.
    **Valider** et **Reprendre avec l’IA** restent accessibles sur chaque ligne concernée.
    La reprise cible une seule section, conserve l’historique et ne publie rien.
+   Sa progression, la requête et les erreurs s’affichent dans la section ouverte.
+   Les réponses JSON entourées de balises Markdown sont acceptées ; les réponses
+   incomplètes ou ambiguës ne sont pas validées automatiquement.
    **Tout valider** confirme les propositions de la fiche et de la langue choisies,
    même hors filtre, sauf si le français a changé depuis la proposition.
    Pour plusieurs fiches, filtrer les lots

@@ -2,9 +2,8 @@
     const root = document.querySelector('.tx');
     const feedback = root.querySelector('#tx-feedback');
     const message = feedback.querySelector('[role=status]');
-    const panel = feedback.querySelector('details');
-    const progress = feedback.querySelector('progress');
-    const log = feedback.querySelector('#tx-log');
+    const localTemplate = feedback.cloneNode(true);
+    localTemplate.removeAttribute('id');
     let busy = false;
 
     async function post(body, phase) {
@@ -21,7 +20,7 @@
         return data;
     }
 
-    async function refresh(partial, keepFilters = false) {
+    async function refresh(partial, keepFilters = false, anchor = null) {
         const url = new URL(location.href);
         if (!keepFilters) {
             if (partial) url.searchParams.delete('status');
@@ -35,10 +34,31 @@
         if (!response.ok || !ids.every(id => doc.getElementById(id))) {
             throw new Error(cityTr("Impossible de mettre à jour l’affichage. Actualisez la fiche."));
         }
-        const opened = new Set([...root.querySelectorAll('.tx-section[open]')].map(row => row.dataset.key));
-        for (const row of doc.querySelectorAll('.tx-section')) row.open = opened.has(row.dataset.key);
+        const previous = new Map([...root.querySelectorAll('.tx-section')].map(row => [row.dataset.key, row]));
+        const top = anchor?.getBoundingClientRect().top;
+        let replacement;
+        for (const row of doc.querySelectorAll('.tx-section')) {
+            const old = previous.get(row.dataset.key);
+            if (!old) continue;
+            row.open = old.open;
+            if (old === anchor) replacement = row;
+            const local = old.querySelector('.tx-feedback');
+            if (local && (old === anchor || old.querySelector('[name=version]')?.value === row.querySelector('[name=version]')?.value)) {
+                row.querySelector('article').prepend(local);
+            }
+        }
         for (const id of ids) document.getElementById(id).replaceWith(doc.getElementById(id));
+        if (replacement) window.scrollBy({top: replacement.getBoundingClientRect().top - top, behavior: 'instant'});
         history.replaceState(history.state, '', url);
+    }
+
+    function sectionFeedback(row) {
+        let box = row.querySelector('.tx-feedback');
+        if (!box) {
+            box = localTemplate.cloneNode(true);
+            row.querySelector('article').prepend(box);
+        }
+        return box;
     }
 
     function hasEdits() {
@@ -75,8 +95,16 @@
 
     async function run(form, previewOnly, action = 'generate_fiche') {
         if (busy) return;
-        feedback.scrollIntoView({block: 'nearest'});
+        const section = form.closest('.tx-row')?.querySelector('.tx-section');
+        if (section) section.open = true;
+        else feedback.scrollIntoView({block: 'nearest'});
+        const box = section ? sectionFeedback(section) : feedback;
+        const message = box.querySelector('[role=status]');
+        const panel = box.querySelector('details');
+        const progress = box.querySelector('progress');
+        const log = box.querySelector('.tx-log');
         if (!previewOnly && hasEdits()) {
+            message.className = 'tx-error';
             message.textContent = cityTr("Enregistrez vos modifications avant de traduire.");
             return;
         }
@@ -109,7 +137,7 @@
                 `${i + 1}/${preview.prompts.length} · ${body.get('provider')} · ${body.get('model') || '—'}\n${text}`
             ).join('\n\n');
             panel.hidden = false;
-            panel.open = true;
+            panel.open = !section;
             if (previewOnly) {
                 message.className = '';
                 message.textContent = cityTr("Aperçu seulement. Aucun appel IA.");
@@ -161,7 +189,7 @@
                     const error = document.createElement('div');
                     error.className = 'tx-error';
                     error.textContent = `✗ ${preview.labels[key]} (${key}) · ${reason}`;
-                    log.prepend(error);
+                    if (!section) log.prepend(error);
                 }
                 progress.value = saved + failed;
             }
@@ -171,14 +199,15 @@
                 cityTr("Propositions à réviser : {count}. Aucune publication automatique.", {count: saved});
         } catch (error) {
             clearInterval(timer);
-            if (active) for (const key of active.keys) errors.set(key, error.message);
+            progress.hidden = true;
             message.className = 'tx-error';
             message.textContent = `${saved ? `🟡 ${saved} · ` : ''}⚠ ` + (error instanceof TypeError
                 ? cityTr("Réponse incertaine. Vérifiez la fiche avant de réessayer.") : error.message);
+            if (active) for (const key of active.keys) errors.set(key, message.textContent);
         } finally {
             if (saved) {
                 try {
-                    await refresh(errors.size > 0, action === 'retry_section');
+                    await refresh(errors.size > 0, Boolean(section), section);
                 } catch (error) {
                     message.className = 'tx-error';
                     message.textContent += ' · ' + cityTr("Propositions enregistrées. Actualisez la fiche pour les voir.");
@@ -188,6 +217,9 @@
                 if (errors.has(row.dataset.key)) {
                     rows.set(row.dataset.key, row);
                     mark(row.dataset.key, 'tx-error', cityTr("✗ Échec"));
+                    const detail = sectionFeedback(row).querySelector('[role=status]');
+                    detail.className = 'tx-error';
+                    detail.textContent = errors.get(row.dataset.key);
                 }
             }
             controls.forEach(control => control.disabled = false);

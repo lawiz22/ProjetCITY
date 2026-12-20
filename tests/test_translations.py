@@ -155,6 +155,18 @@ def test_approve_all_ui_across_pages(translator, db_conn, monkeypatch):
     assert b"approve_all_ui" not in translator.get(url).data
 
 
+def test_translation_json_wrappers():
+    import json
+    from app.services.translations import _translation_reply
+    expected = {"period.2000-2024.summary_text": 'Canada: "History" {year}'}
+    text = json.dumps(expected)
+    for reply in (text, f"Voici :\n```json\n{text}\n```", f"\ufeff{text}", json.dumps(text)):
+        assert _translation_reply(reply) == expected
+    for reply in ("", text[:-1], f"{text}\n{text}", '{"key":"a","key":"b"}', f"[{text}]"):
+        with pytest.raises(ValueError):
+            _translation_reply(reply)
+
+
 def test_country_translation_preview_and_send(translator, db_conn, monkeypatch):
     from app.services import translations as tx
     ident = db_conn.execute("""INSERT INTO dim_country(country_name,country_slug)
@@ -237,7 +249,7 @@ def test_profile_retry_and_filtered_approval(translator, db_conn, monkeypatch):
     monkeypatch.setattr(tx, "sources", lambda *_: texts)
     monkeypatch.setattr(tx.ai_service, "load_provider_settings", lambda *_: {"api_key": "mock"})
     monkeypatch.setattr(tx.ai_service, "chat_completion", lambda *args, **kwargs: {
-        "success": True, "reply": '{"fiche.0":"New text 0"}'})
+        "success": True, "reply": '```json\n{"fiche.0":"New text 0"}\n```'})
     url = "/translations/?kind=city&ident=1&lang=en"
     translator.get(url)
     with translator.session_transaction() as session:
