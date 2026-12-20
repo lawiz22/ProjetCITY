@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr">
+<html lang="{{ g.locale }}" dir="{{ locale_direction }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -32,6 +32,9 @@
 </head>
 <body>
     <div class="auth-card">
+        {% if locale_options|length > 1 %}
+        <nav>{% for l in locale_options %}<a href="{{ locale_link(l.code) }}">{{ l.name }}</a> {% endfor %}</nav>
+        {% endif %}
         <img src="{{ url_for('static', filename='images/ccs-logo.png') }}" alt="Central City Scrutinizer" class="brand-logo">
         <h1>Inscription</h1>
         <p class="subtitle">Créer un compte</p>

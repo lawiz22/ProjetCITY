@@ -42,7 +42,7 @@ def _init_schema() -> None:
     schema_bytes = SCHEMA_PATH.read_bytes()
     result = subprocess.run(
         [
-            "docker", "exec", "-i", "projetcity-postgres",
+            "docker", "exec", "-i", os.environ.get("PROJETCITY_TEST_CONTAINER", "projetcity-postgres"),
             "psql", "-U", "projetcity", "-d", _TEST_DB,
         ],
         input=schema_bytes,

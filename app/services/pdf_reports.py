@@ -16,6 +16,8 @@ from reportlab.platypus import Image, PageBreak, Paragraph, SimpleDocTemplate, S
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 
+from .translation_pdf import city_context, label
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -101,12 +103,23 @@ def _trend_symbol(trend_label: str | None) -> str:
     return "•"
 
 
+def _population(city: dict[str, Any], period: str) -> str:
+    count = city.get(f"{period}_population")
+    if count is None:
+        return "n.d."
+    year = city.get("first_population_year" if period == "first" else f"{period}_year")
+    return f"{count:,}".replace(",", " ") + f" {label('in')} {year}"
+
+
 def _hero_panel(city: dict[str, Any], styles: dict[str, ParagraphStyle]) -> Table:
-    overline = Paragraph("DOSSIER URBAIN · EXPORT ANALYST", styles["Overline"])
+    overline = Paragraph(_escape(label("report")), styles["Overline"])
     title = Paragraph(f"<font color='#FDF8F0'>{_escape(_pdf_safe_text(city['city_name']))}</font>", styles["TitleCity"])
     trend_symbol = _trend_symbol(city.get("trend_label"))
     subtitle = Paragraph(
-        f"<font color='#DDEBEA'>{_escape(_pdf_safe_text(city['region']))} · {_escape(_pdf_safe_text(city['country']))}</font><br/><font color='#FFF8F1'>{trend_symbol} {_escape(_pdf_safe_text(city.get('trend_label', 'Stable')))} · fondation {_escape(_pdf_safe_text(city.get('foundation_year') or 'n.d.'))} · première population {_escape(_pdf_safe_text((f"{city.get('first_population'):,}".replace(',', ' ') + f" en {city.get('first_population_year')}") if city.get('first_population') else 'n.d.'))}</font>",
+        f"<font color='#DDEBEA'>{_escape(_pdf_safe_text(city['region']))} · {_escape(_pdf_safe_text(city['country']))}</font><br/>"
+        f"<font color='#FFF8F1'>{trend_symbol} {_escape(_pdf_safe_text(city.get('trend_label', 'Stable')))} · "
+        f"{_escape(label('foundation'))} {_escape(_pdf_safe_text(city.get('foundation_year') or 'n.d.'))} · "
+        f"{_escape(label('first'))} {_escape(_population(city, 'first'))}</font>",
         styles["HeroLead"],
     )
     table = Table([[overline], [title], [subtitle]], colWidths=[174 * mm])
@@ -179,11 +192,11 @@ def _period_card(period: dict[str, Any], styles: dict[str, ParagraphStyle]) -> T
 
 
 def _annotation_table(annotations: list[dict[str, Any]]) -> Table:
-    rows = [["Repère", "Lecture"]]
+    rows = [[label("marker"), label("reading")]]
     for item in annotations[:18]:
         rows.append([f"● {_pdf_safe_text(item['year'])}", _pdf_safe_text(item["annotation_label"])])
     if len(rows) == 1:
-        rows.append(["n/a", "Aucune annotation disponible"])
+        rows.append(["n/a", label("empty")])
     return _metric_table(rows)
 
 
@@ -242,10 +255,10 @@ def _badge_table(items: list[str]) -> Table:
 def _summary_callout(city: dict[str, Any], styles: dict[str, ParagraphStyle]) -> Table:
     trend_symbol = _trend_symbol(city.get("trend_label"))
     text = (
-        f"<b>{_escape(_pdf_safe_text(city['city_name']))}</b> se lit ici comme une évolution urbaine complète: "
+        f"<b>{_escape(_pdf_safe_text(city['city_name']))}</b> {_escape(label('callout'))}: "
         f"{trend_symbol} {_escape(_pdf_safe_text(city.get('trend_label', 'Stable')))} · "
-        f"fondation {_escape(_pdf_safe_text(city.get('foundation_year') or 'n.d.'))} · "
-        f"première population {_escape(_pdf_safe_text((f"{city.get('first_population'):,}".replace(',', ' ') + f" en {city.get('first_population_year')}") if city.get('first_population') else 'n.d.'))}."
+        f"{_escape(label('foundation'))} {_escape(_pdf_safe_text(city.get('foundation_year') or 'n.d.'))} · "
+        f"{_escape(label('first'))} {_escape(_population(city, 'first'))}."
     )
     table = Table([[Paragraph(text, styles["BodySmall"])]], colWidths=[174 * mm])
     table.setStyle(
@@ -269,35 +282,35 @@ def build_dashboard_pdf(filters: dict[str, Any], metrics: dict[str, Any], growth
     doc = SimpleDocTemplate(buffer, pagesize=A4, rightMargin=18 * mm, leftMargin=18 * mm, topMargin=16 * mm, bottomMargin=16 * mm)
     story: list[Any] = []
 
-    story.append(Paragraph("Central City Scrutinizer - Dashboard", styles["TitleCity"]))
-    filter_text = ", ".join(f"{key}: {value}" for key, value in filters.items() if value) or "aucun filtre"
-    story.append(Paragraph(f"Filtres actifs: {filter_text}", styles["Muted"]))
+    story.append(Paragraph(_escape(label("dashboard")), styles["TitleCity"]))
+    filter_text = ", ".join(f"{key}: {value}" for key, value in filters.items() if value) or label("none")
+    story.append(Paragraph(_escape(f"{label('filters')}: {filter_text}"), styles["Muted"]))
     story.append(Spacer(1, 8))
 
-    story.append(Paragraph("Indicateurs clés", styles["SectionHeading"]))
+    story.append(Paragraph(_escape(label("metrics")), styles["SectionHeading"]))
     story.append(
         _metric_table(
             [
-                ["Indicateur", "Valeur"],
-                ["Villes", str(metrics.get("city_count", 0))],
-                ["Pays", str(metrics.get("country_count", 0))],
-                ["Population agrégée", f"{metrics.get('total_population', 0):,}".replace(",", " ")],
-                ["Année la plus récente", str(metrics.get("latest_year", "n/a"))],
+                [label("indicator"), label("value")],
+                [label("cities"), str(metrics.get("city_count", 0))],
+                [label("country"), str(metrics.get("country_count", 0))],
+                [label("population"), f"{metrics.get('total_population', 0):,}".replace(",", " ")],
+                [label("year"), str(metrics.get("latest_year", "n/a"))],
             ]
         )
     )
     story.append(Spacer(1, 12))
 
-    story.append(Paragraph("Top croissances", styles["SectionHeading"]))
-    story.append(_metric_table([["Ville", "Croissance"]] + [[row["city_name"], f"En croissance depuis {row['growth_since']} — \u00d7{row['growth_factor']}"] for row in growth_leaders[:10]]))
+    story.append(Paragraph(_escape(label("leaders")), styles["SectionHeading"]))
+    story.append(_metric_table([[label("city"), label("growth")]] + [[row["city_name"], f"{label('since')} {row['growth_since']} — \u00d7{row['growth_factor']}"] for row in growth_leaders[:10]]))
     story.append(Spacer(1, 12))
 
-    story.append(Paragraph("Villes au pic", styles["SectionHeading"]))
-    story.append(_metric_table([["Ville", "Pic"]] + [[row["city_name"], f"{row['peak_population']:,}".replace(",", " ") + f" en {row['peak_year']}"] for row in peak_cities[:10]]))
+    story.append(Paragraph(_escape(label("peaks")), styles["SectionHeading"]))
+    story.append(_metric_table([[label("city"), label("peak")]] + [[row["city_name"], f"{row['peak_population']:,}".replace(",", " ") + f" {label('in')} {row['peak_year']}"] for row in peak_cities[:10]]))
     story.append(Spacer(1, 12))
 
-    story.append(Paragraph("Périodes de déclin", styles["SectionHeading"]))
-    story.append(_metric_table([["Ville", "Fenêtre"]] + [[row["city_name"], f"{row['start_year']} -> {row['end_year']} ({row['population_change']:,})".replace(",", " ")] for row in decline_cities[:10]]))
+    story.append(Paragraph(_escape(label("declines")), styles["SectionHeading"]))
+    story.append(_metric_table([[label("city"), label("window")]] + [[row["city_name"], f"{row['start_year']} -> {row['end_year']} ({row['population_change']:,})".replace(",", " ")] for row in decline_cities[:10]]))
 
     doc.build(story)
     return buffer.getvalue()
@@ -309,10 +322,14 @@ def build_city_pdf(city: dict[str, Any], filters: dict[str, Any], periods: list[
     doc = SimpleDocTemplate(buffer, pagesize=A4, rightMargin=18 * mm, leftMargin=18 * mm, topMargin=16 * mm, bottomMargin=16 * mm)
     story: list[Any] = []
 
+    context = city_context(city, periods, annotations)
+    city, periods, annotations = context["city"], context["periods"], context["annotations"]
     story.append(_hero_panel(city, styles))
+    for warning in context["warnings"]:
+        story.append(Paragraph(_escape(warning), styles["Muted"]))
     story.append(Spacer(1, 8))
-    filter_text = ", ".join(f"{key}: {value}" for key, value in filters.items() if value) or "aucun filtre"
-    story.append(Paragraph(f"Filtres actifs: {_pdf_safe_text(filter_text)}", styles["Muted"]))
+    filter_text = ", ".join(f"{key}: {value}" for key, value in filters.items() if value) or label("none")
+    story.append(Paragraph(_escape(f"{label('filters')}: {_pdf_safe_text(filter_text)}"), styles["Muted"]))
     story.append(Spacer(1, 8))
 
     photo_path = city.get("photo_path")
@@ -325,29 +342,29 @@ def build_city_pdf(city: dict[str, Any], filters: dict[str, Any], periods: list[
     story.append(
         _badge_table(
             [
-                f"Tendance { _pdf_safe_text(city.get('trend_label', 'Stable')) }",
-                f"{len(periods)} période(s)",
-                f"Fondation {_pdf_safe_text(city.get('foundation_year') or 'n.d.')}",
-                f"Première population {_pdf_safe_text((f"{city.get('first_population'):,}".replace(',', ' ') + f" en {city.get('first_population_year')}") if city.get('first_population') else 'n.d.')}",
-                f"{len(annotations)} annotation(s)",
-                f"Pic en {_pdf_safe_text(city['peak_year'])}",
+                f"{label('trend')} {_pdf_safe_text(city.get('trend_label', 'Stable'))}",
+                f"{len(periods)} {label('period_count')}",
+                f"{label('foundation')} {_pdf_safe_text(city.get('foundation_year') or 'n.d.')}",
+                f"{label('first')} {_population(city, 'first')}",
+                f"{len(annotations)} {label('note_count')}",
+                f"{label('peak_year')} {_pdf_safe_text(city['peak_year'])}",
             ]
         )
     )
     story.append(Spacer(1, 10))
 
-    story.append(Paragraph("Synthèse ville", styles["SectionHeading"]))
+    story.append(Paragraph(_escape(label("summary")), styles["SectionHeading"]))
     story.append(
         _metric_table(
             [
-                ["Indicateur", "Valeur"],
-                ["Ville", _pdf_safe_text(city["city_name"])],
-                ["Région / pays", _pdf_safe_text(f"{city['region']} / {city['country']}")],
-                ["Tendance", _pdf_safe_text(city.get("trend_label", "Stable"))],
-                ["Fondation", _pdf_safe_text(city.get("foundation_year") or "n.d.")],
-                ["Première population", _pdf_safe_text((f"{city.get('first_population'):,}".replace(',', ' ') + f" en {city.get('first_population_year')}") if city.get('first_population') else "n.d.")],
-                ["Population récente", _pdf_safe_text(f"{city['latest_population']:,}".replace(",", " ") + f" en {city['latest_year']}")],
-                ["Pic historique", _pdf_safe_text(f"{city['peak_population']:,}".replace(",", " ") + f" en {city['peak_year']}")],
+                [label("indicator"), label("value")],
+                [label("city"), _pdf_safe_text(city["city_name"])],
+                [label("region"), _pdf_safe_text(f"{city['region']} / {city['country']}")],
+                [label("trend"), _pdf_safe_text(city.get("trend_label", "Stable"))],
+                [label("foundation"), _pdf_safe_text(city.get("foundation_year") or "n.d.")],
+                [label("first"), _population(city, "first")],
+                [label("recent"), _population(city, "latest")],
+                [label("record"), _population(city, "peak")],
             ]
         )
     )
@@ -356,20 +373,20 @@ def build_city_pdf(city: dict[str, Any], filters: dict[str, Any], periods: list[
     story.append(_summary_callout(city, styles))
     story.append(Spacer(1, 10))
     story.append(_narrative_card(
-        f"{city['city_name']} est présenté ici comme une évolution urbaine complète: {len(periods)} période(s) détaillée(s) et {len(annotations)} annotation(s) historique(s) reliée(s) à la lecture démographique.",
+        label("narrative").format(city=city["city_name"], periods=len(periods), notes=len(annotations)),
         styles,
     ))
     story.append(Spacer(1, 12))
 
     story.append(PageBreak())
 
-    story.append(Paragraph("◉ Périodes détaillées", styles["SectionHeading"]))
+    story.append(Paragraph("◉ " + _escape(label("periods")), styles["SectionHeading"]))
     for period in periods[:10]:
         story.append(_period_card(period, styles))
         story.append(Spacer(1, 8))
 
     story.append(PageBreak())
-    story.append(Paragraph("◎ Annotations", styles["SectionHeading"]))
+    story.append(Paragraph("◎ " + _escape(label("annotations")), styles["SectionHeading"]))
     story.append(_annotation_table(annotations))
 
     doc.build(story)

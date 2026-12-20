@@ -71,7 +71,7 @@ function initDirPager(cfg) {
         }
 
         // Pager info & arrows
-        var infoText = 'Page ' + currentPage + ' de ' + total;
+        var infoText = cityTr("Page {page} de {total}", {page: currentPage, total: total});
         var isFirst = currentPage <= 1;
         var isLast = currentPage >= total;
         var showNav = total > 1;

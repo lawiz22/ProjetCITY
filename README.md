@@ -77,6 +77,42 @@ python scripts\migrate_sqlite_to_postgres.py --pg-dsn "$env:PROJETCITY_DATABASE_
 
 ---
 
+## Langues et traductions
+
+Au démarrage, les migrations PostgreSQL chargent `sql/translations.sql` et
+`sql/translation_jobs.sql`. Le français reste public aux adresses existantes.
+L’anglais (`/en/`) est initialement en préparation. Aucune traduction payante
+n'est lancée au démarrage ni pendant la consultation.
+
+1. Dans **Langues et traductions** (`/translations/`), un administrateur peut
+   créer une langue, choisir le sens de lecture, attribuer les réviseurs et
+   saisir le glossaire. Les éditeurs et collaborateurs peuvent proposer des textes.
+2. Choisir **Traduire par lots** → **Interface**. Choisir un fournisseur et
+   son modèle, vérifier l'aperçu avant de lancer. Garder la page ouverte.
+   Les propositions sont enregistrées par groupe de clés. Fermer la page
+   interrompt les nouvelles demandes, sans annuler celle déjà envoyée.
+3. Dans la file de révision, enregistrer les corrections **avant** de valider.
+   La validation publie la version enregistrée, pas le contenu non sauvegardé
+   des champs. Seuls les administrateurs et réviseurs de la langue valident.
+   L'activation publique exige un catalogue d'interface et PDF à jour.
+4. Ouvrir une fiche puis **Langues et traductions**, ou filtrer les lots
+   par pays et région (25 fiches par défaut, maximum 100). Les lots
+   ne publient rien. Reprendre depuis l'historique avec le même compte et
+   une clé configurée. En cas de réponse incertaine, vérifier la consommation
+   chez le fournisseur avant de relancer.
+5. Si la source change, réviser la section périmée. Pour revenir en arrière,
+   restaurer une ancienne version en proposition puis la valider, ou désactiver
+   la langue. Une désactivation ne supprime pas l'historique.
+
+Les libellés statiques des modèles sont inventoriés au chargement du catalogue.
+Pour un libellé dynamique, employer `{{ tr('section.cle', 'Libellé français') }}`.
+Dans les scripts statiques inclus par les modèles, utiliser `cityTr("Page {page} de {total}", {page, total})` avec une chaîne française littérale entre guillemets doubles et afficher le résultat via `textContent`.
+Ne pas traduire les identifiants, les valeurs des formulaires ou les données
+privées. Pour une nouvelle section métier, compléter les champs autorisés dans
+`app/services/translation_content.py`. Pour une sauvegarde fidèle des droits,
+lots et décisions, sauvegarder et restaurer la base PostgreSQL complète,
+y compris les comptes, et non uniquement les exports de contenu.
+
 ## Structure du projet
 
 ```

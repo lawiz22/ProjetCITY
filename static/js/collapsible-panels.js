@@ -174,7 +174,7 @@
             if (p.dataset.collapseKey) writeStored(p.dataset.collapseKey, open ? '0' : '1');
         });
         var btn = document.getElementById('global-toggle-panels-btn');
-        if (btn) btn.textContent = open ? '▾ Tout fermer' : '▸ Tout ouvrir';
+        if (btn) btn.textContent = open ? '▾ ' + cityTr("Tout fermer") : '▸ ' + cityTr("Tout ouvrir");
     };
 
     function initGlobalButton() {
@@ -185,7 +185,7 @@
         document.querySelectorAll('.panel[data-collapse-ready="1"]').forEach(function (p) {
             if (!p.classList.contains('panel-collapsed')) anyOpen = true;
         });
-        btn.textContent = anyOpen ? '▾ Tout fermer' : '▸ Tout ouvrir';
+        btn.textContent = anyOpen ? '▾ ' + cityTr("Tout fermer") : '▸ ' + cityTr("Tout ouvrir");
     }
 
     function boot() {

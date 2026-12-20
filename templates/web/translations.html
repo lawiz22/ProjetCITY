@@ -1,0 +1,150 @@
+{% extends "web/base.html" %}
+{% from "web/_ai_provider_picker.html" import ai_provider_picker %}
+{% macro hidden() %}
+<input type="hidden" name="csrf" value="{{ translation_csrf() }}">
+<input type="hidden" name="lang" value="{{ lang }}">
+<input type="hidden" name="kind" value="{{ kind }}">
+<input type="hidden" name="ident" value="{{ ident }}">
+{% endmacro %}
+{% macro revision(row) %}
+<input type="hidden" name="key" value="{{ row.key }}">
+<input type="hidden" name="version" value="{{ row.version }}">
+{% endmacro %}
+{% macro link(p) %}{{ url_for('translations.index',lang=lang,kind=kind,ident=ident,status=status,q=q,page=p) }}{% endmacro %}
+{% block head_extra %}
+<style>
+.tx {display:grid;gap:1rem;min-width:0;overflow-wrap:anywhere}
+.tx article,.tx>details {padding:1rem;border:1px solid #8598aa66;border-radius:14px}
+.tx form,.tx nav {display:flex;gap:.7rem;align-items:center;flex-wrap:wrap;margin:.7rem 0}
+.tx textarea,.tx input,.tx select {padding:.55rem;max-width:100%;border:1px solid #8598aa88;border-radius:.5rem;color:inherit;background:transparent}
+.tx option {color:CanvasText;background:Canvas}
+.tx textarea {width:100%;font:inherit}
+.tx button:not(.ai-picker button) {background:#165c70;color:white;border:none;padding:.6rem .95rem;border-radius:.6rem;cursor:pointer}
+.tx summary {cursor:pointer;font-weight:600}
+.tx .pair {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:1rem}
+.tx .pair p {white-space:pre-wrap}
+</style>
+{% endblock %}
+{% block content %}
+{% set states = {'active':tr('language.active','Publique'), 'draft':tr('language.draft','Préparation'), 'disabled':tr('language.disabled','Désactivée')} %}
+{% set statuses = {'missing':tr('section.missing','Manquantes'), 'pending':tr('section.pending','À réviser'), 'current':tr('section.current','À jour'), 'stale':tr('section.stale','À actualiser')} %}
+<div class="tx">
+  <nav>
+    {% for l in options %}<a href="{{ url_for('translations.index',lang=l.code,kind=kind,ident=ident) }}">{{ l.name }} · {{ states[l.state] }}</a>{% endfor %}
+    {% if editable %}<a href="{{ url_for('jobs.index',lang=lang,kind=kind) }}">Traduire par lots →</a>{% endif %}
+  </nav>
+  {% if admin %}
+  <details>
+    <summary>Langues, réviseurs et glossaire · {{ language.name }}</summary>
+    <form method="post">{{ hidden() }}
+      <input name="code" placeholder="Code (ex. es)" required><input name="name" placeholder="Nom natif" required>
+      <select name="direction"><option value="ltr">Gauche à droite</option><option value="rtl">Droite à gauche</option></select>
+      <button name="action" value="create">Ajouter une langue</button>
+    </form>
+    <form method="post">{{ hidden() }}
+      {{ language.name }}
+      <select name="state">{% for state,label in states.items() %}
+        <option value="{{ state }}" {% if language.state==state %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      <button name="action" value="state">Changer le statut</button>
+    </form>
+    {% for user in users %}
+    <form method="post">{{ hidden() }}
+      {{ user.username }} <input type="hidden" name="uid" value="{{ user.user_id }}">
+      <input name="mode" type="hidden" value="{{ 'remove' if user.reviewer else 'add' }}">
+      <button name="action" value="reviewer">{{ 'Retirer le droit de révision' if user.reviewer else 'Autoriser la révision' }}</button>
+    </form>
+    {% endfor %}
+    <h3>Glossaire</h3>
+    {% for term,target in terms.items() %}<p>{{ term }} → {{ target }}</p>{% endfor %}
+    <form method="post">{{ hidden() }}
+      <input name="term" required placeholder="Terme français"><input name="target" placeholder="Traduction (vide : retirer)">
+      <button name="action" value="term">Mettre à jour</button>
+    </form>
+  </details>
+  {% endif %}
+  <details><summary>File de révision · {{ queue|length }}</summary>
+    {% for entry in queue %}<p><a href="{{ url_for('translations.index',lang=lang,kind=entry.kind,ident=entry.ident,status='pending') }}">{{ kinds[entry.kind] }} #{{ entry.ident }} · {{ entry.total }}</a></p>{% endfor %}
+  </details>
+  <nav>{% for t,label in kinds.items() %}<a href="{{ url_for('translations.index',lang=lang,kind=t) }}">{{ label }}</a>{% endfor %}</nav>
+  <h2>{{ kinds[kind] }} · {{ language.name }}</h2>
+  {% if kind!='ui' %}
+  <form><input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="lang" value="{{ lang }}">
+    <select name="ident">{% for id,label in choices %}<option value="{{ id }}" {% if ident==id %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    <button>Ouvrir la fiche</button>
+  </form>
+  {% endif %}
+  {% if total %}
+  <form>
+    <input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="lang" value="{{ lang }}"><input type="hidden" name="ident" value="{{ ident }}">
+    <select name="status"><option value="">Toutes les sections ({{ total }})</option>
+      {% for s,label in statuses.items() %}
+      <option value="{{ s }}" {% if status==s %}selected{% endif %}>{{ label }} ({{ counts[s] }})</option>{% endfor %}
+    </select>
+    <input type="search" name="q" value="{{ q }}" placeholder="Clé ou texte français"><button>Filtrer</button>
+  </form>
+  {% if editable %}{{ ai_provider_picker() }}{% endif %}
+  {% if editable and kind!='ui' and (counts.missing or counts.stale) %}
+  <form method="post" class="tx-generate">{{ hidden() }}
+    <button name="action" value="generate_fiche">Traduire la fiche · sections manquantes ou périmées</button>
+  </form>
+  {% endif %}
+  {% for row in items %}
+  <article>
+    <small>{{ row.key }} · {{ statuses[row.status] }}</small>
+    <div class="pair">
+      <div><h3>Français</h3><p lang="fr">{{ row.source }}</p></div>
+      <div><h3>Publication · {{ language.name }}</h3>
+        {% if row.public %}<p lang="{{ lang }}" dir="{{ language.direction }}">{{ row.public.target }}</p>
+        <small>Validé par {{ row.public.actor }} · {{ row.public.created_at }}</small>
+        {% if row.live_status=='stale' %}<details open><summary>Français modifié · ancienne source</summary>{{ row.public.source }}</details>{% endif %}
+        {% else %}Français par défaut{% endif %}
+      </div>
+    </div>
+    {% if editable %}
+    {% if row.status!='pending' %}
+    <form method="post" class="tx-generate">{{ hidden() }}{{ revision(row) }}
+      <button name="action" value="generate">Proposer avec l’IA</button>
+      {% if row.public and reviewer %}<button name="action" value="withdraw">Retirer la publication</button>{% endif %}
+    </form>
+    {% elif row.last.source!=row.source %}<p>La source a changé depuis cette proposition. Vérifiez et enregistrez la correction.</p>{% endif %}
+    <form method="post">{{ hidden() }}{{ revision(row) }}
+      <textarea name="target" rows="3" aria-label="Proposition" lang="{{ lang }}" dir="{{ language.direction }}" required>{{ row.last.target if row.status=='pending' else row.public.target }}</textarea>
+      <button name="action" value="edit">Enregistrer une proposition</button>
+    </form>
+    {% if reviewer and row.status=='pending' %}
+    <form method="post">{{ hidden() }}{{ revision(row) }}
+      <button name="action" value="approve" formnovalidate>Valider la version enregistrée</button>
+      <input name="note" placeholder="Motif du rejet" required><button name="action" value="reject">Rejeter</button>
+    </form>
+    {% endif %}
+    {% endif %}
+    {% if history.get(row.key) %}
+    <details><summary>Historique</summary>
+      {% for rev in history[row.key] %}
+      <p>#{{ rev.id }} · {{ rev.action }} · {{ rev.actor }} · {{ rev.created_at }} · {{ rev.note }}</p>
+      {% if rev.agent %}<small>{{ rev.agent }} · {{ rev.provider }} · {{ rev.model }} → {{ rev.effective_model }} · lot {{ rev.batch_id or '—' }} · {{ rev.tokens }} jetons</small>{% endif %}
+      <p>{{ rev.source }} → {{ rev.target }}</p>
+      {% if editable and rev.action=='approve' %}
+      <form method="post">{{ hidden() }}{{ revision(row) }}<input type="hidden" name="restore_id" value="{{ rev.id }}">
+      <button name="action" value="restore">Restaurer en proposition</button></form>
+      {% endif %}
+      {% endfor %}
+    </details>
+    {% endif %}
+  </article>
+  {% endfor %}
+  {% set pending=items|selectattr('status','equalto','pending')|list %}
+  {% if reviewer and pending %}
+  <form method="post">{{ hidden() }}{% for row in pending %}{{ revision(row) }}{% endfor %}
+    <button name="action" value="approve_page">Valider les propositions enregistrées affichées ({{ pending|length }})</button>
+  </form>
+  {% endif %}
+  <nav>{% if page>1 %}<a href="{{ link(page-1) }}">← Précédent</a>{% endif %} {{ page }} {% if more %}<a href="{{ link(page+1) }}">Suivant →</a>{% endif %}</nav>
+  {% else %}<p>Aucune section à afficher.</p>{% endif %}
+</div>
+<script>
+document.querySelectorAll('.tx-generate').forEach(form => {
+    form.addEventListener('formdata', event => window.ProjetCityAI.append(event.formData));
+});
+</script>
+{% endblock %}

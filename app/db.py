@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
@@ -237,12 +238,7 @@ def run_migrations(config: Mapping[str, Any]) -> None:
         cur = conn.cursor()
 
         # Acquire an advisory lock so only one worker runs migrations at a time.
-        # pg_try_advisory_lock returns True if the lock was acquired, False otherwise.
-        cur.execute("SELECT pg_try_advisory_lock(42)")
-        got_lock = cur.fetchone()[0]
-        if not got_lock:
-            # Another worker is already running migrations — skip.
-            return
+        cur.execute("SELECT pg_advisory_lock(42)")
 
         # --- app_user + audit_log tables ---
         cur.execute("""
@@ -719,6 +715,8 @@ def run_migrations(config: Mapping[str, Any]) -> None:
             except Exception:
                 pass
 
+        for filename in ("translations.sql", "translation_jobs.sql"):
+            cur.execute((Path(__file__).resolve().parents[1] / "sql" / filename).read_text(encoding="utf-8"))
         conn.commit()
     finally:
         # Release the advisory lock before closing

@@ -80,6 +80,8 @@ def create_app() -> Flask:
         from flask import g
         return {"current_user": getattr(g, "user", None)}
 
+    from .translation_routes import install
+    install(app)
     return app
 
 

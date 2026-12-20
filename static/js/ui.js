@@ -7,7 +7,7 @@ function applyTheme(theme) {
     document.documentElement.dataset.theme = nextTheme;
     localStorage.setItem('projetcity-theme', nextTheme);
     document.querySelectorAll('[data-theme-toggle]').forEach((button) => {
-        button.textContent = nextTheme === 'dark' ? 'Mode clair' : 'Mode sombre';
+        button.textContent = nextTheme === 'dark' ? cityTr("Mode clair") : cityTr("Mode sombre");
     });
     document.dispatchEvent(new CustomEvent('projetcity:themechange', { detail: { theme: nextTheme } }));
 }

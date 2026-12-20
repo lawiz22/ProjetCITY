@@ -59,7 +59,7 @@
         if (selected && ids.indexOf(selected) === -1) {
             var warn = document.createElement('option');
             warn.value = selected;
-            warn.textContent = models.length ? '⚠️ ' + selected + ' (indisponible)' : selected;
+            warn.textContent = models.length ? '⚠️ ' + cityTr("{model} (indisponible)", {model: selected}) : selected;
             select.appendChild(warn);
         }
         var groups = {};

@@ -1,0 +1,145 @@
+import pytest
+from flask import g
+
+
+@pytest.fixture
+def translator(client, db_conn):
+    uid = db_conn.execute("""INSERT INTO app_user(username,email,password_hash,role,is_approved)
+        VALUES('translation-test','translation@example.invalid','unused','admin',true)
+        RETURNING user_id""").fetchone()["user_id"]
+    db_conn.commit()
+    with client.session_transaction() as s:
+        s["user_id"] = uid
+    yield client
+    db_conn.execute("DELETE FROM translation_jobs WHERE owner_id=%s", (uid,))
+    db_conn.execute("DELETE FROM translation_revision WHERE actor_id=%s", (uid,))
+    db_conn.execute("DELETE FROM app_user WHERE user_id=%s", (uid,))
+    db_conn.commit()
+
+
+def test_translation_center_and_preview(translator, app):
+    assert translator.get("/translations/").status_code == 200
+    assert translator.get("/translation-jobs").status_code == 200
+    assert translator.post("/translations/").status_code == 403
+    preview = translator.get("/en/translations/")
+    assert preview.status_code == 200
+    assert preview.headers["X-Robots-Tag"] == "noindex"
+    assert b"/en/translation-jobs" in preview.data
+    anon = app.test_client()
+    assert anon.get("/translations/").status_code == 403
+    assert anon.get("/en/").status_code == 302
+    assert anon.get("/zz/").status_code == 404
+
+
+def test_city_preview_and_pdf(translator):
+    page = translator.get("/en/cities/montreal")
+    assert page.status_code == 200
+    assert b"/en/translations/" in page.data
+    pdf = translator.get("/en/cities/montreal/export/pdf")
+    assert pdf.status_code == 200 and pdf.data.startswith(b"%PDF-")
+    assert pdf.headers["Content-Language"] == "en"
+
+
+def test_translation_publication(app, translator, monkeypatch):
+    from app.services import translations as tx
+    texts = {"title": "Bonjour 2020"}
+    monkeypatch.setattr(tx, "sources", lambda *_: texts)
+    monkeypatch.setattr(tx.ai_service, "load_provider_settings", lambda *_: {"api_key": "mock"})
+    monkeypatch.setattr(tx.ai_service, "chat_completion", lambda *a, **k: {
+        "success": True, "reply": '{"title":"Hello 2020"}', "tokens": 14, "model": "simulation"})
+    with app.test_request_context("/en/"):
+        with translator.session_transaction() as s:
+            uid = s["user_id"]
+        g.user = dict(user_id=uid, username="translation-test", role="admin", is_approved=True, is_active=True)
+        g.locale = "en"
+        args = ("en", "city", 1)
+        assert tx.generate(*args, ["title"], "openrouter", "simulation") == 14
+        assert tx.published("city", 1) == {}
+        item = tx.sections(*args)[0]
+        assert item["last"]["provider"] == "openrouter"
+        revision = {"title": item["version"]}
+        g.user["role"] = "editeur"
+        with pytest.raises(PermissionError):
+            tx.record(*args, "approve", revision)
+        g.user["role"] = "admin"
+        tx.record(*args, "approve", revision)
+        texts["title"] = "Bienvenue 2020"
+        assert tx.sections(*args)[0]["status"] == "stale"
+        assert tx.published("city", 1)["title"][1] == "Hello 2020"
+        with pytest.raises(ValueError):
+            tx.record(*args, "edit", revision, {"title": "Welcome 2020"})
+        with pytest.raises(ValueError):
+            tx.validate("Bonjour 2020", "Hello 1990")
+
+
+def test_translation_batch_resume(translator, db_conn, monkeypatch):
+    from app.services import translations as tx
+    monkeypatch.setattr(tx, "sources", lambda *_: {"title": "Bonjour"})
+    monkeypatch.setattr(tx.ai_service, "load_provider_settings", lambda *_: {"api_key": "mock"})
+    monkeypatch.setattr(tx.ai_service, "chat_completion", lambda *a, **k: {
+        "success": True, "reply": '{"title":"Hello"}', "tokens": 14, "model": "sim"})
+    with translator.session_transaction() as session:
+        session["translation_token"] = "test"
+    preview = translator.post("/translation-jobs/preview", data=dict(
+        csrf="test", provider="openrouter", model="sim", lang="en", kind="ui"))
+    assert preview.status_code == 200
+    job_id = int(preview.json["url"].split("job=")[1])
+    revision = 0
+    for action in ("start", "pause", "start", "step"):
+        result = translator.post(f"/translation-jobs/{job_id}", data=dict(
+            csrf="test", action=action, revision=revision))
+        assert result.status_code == 200
+        revision = result.json["revision"]
+    assert result.json["state"] == "done"
+    assert db_conn.execute("SELECT action FROM translation_revision WHERE batch_id=%s",
+                           (job_id,)).fetchone()["action"] == "ai"
+
+
+def test_third_language_activation(translator, db_conn, app, monkeypatch):
+    from app.services import translations as tx
+    monkeypatch.setattr(tx, "sources", lambda *_: {"page.login": "Connexion"})
+    with translator.session_transaction() as session:
+        session["translation_token"] = "test"
+
+    def submit(action, **data):
+        result = translator.post("/translations/", data=dict(
+            csrf="test", action=action, lang="es", kind="ui", ident=0, **data))
+        assert result.status_code == 302
+
+    submit("create", code="es", name="Español", direction="ltr")
+    try:
+        submit("state", state="active")
+        guest = app.test_client()
+        assert guest.get("/es/login").status_code == 302
+        for action in ("edit", "approve"):
+            with app.test_request_context():
+                version = tx.sections("es", "ui", 0)[0]["version"]
+            submit(action, version=version, key="page.login", target="Acceder")
+        submit("state", state="active")
+        page = guest.get("/es/login")
+        assert page.status_code == 200 and b"Acceder" in page.data
+        assert page.headers["Content-Language"] == "es"
+        assert b"Acceder" not in guest.get("/login").data
+    finally:
+        db_conn.execute("DELETE FROM translation_revision WHERE lang='es'")
+        db_conn.execute("DELETE FROM translation_language WHERE code='es'")
+        db_conn.commit()
+
+
+def test_dynamic_labels_follow_published_language(translator, monkeypatch):
+    from app.services import translations as tx
+    from app.services.translation_catalog import catalog
+    with translator.application.app_context():
+        key = next(k for k, text in catalog().items() if k.startswith("js.ui.") and text == "Mode clair")
+
+    def publications(lang, kind, ids):
+        records = {ident: {} for ident in ids}
+        if lang == "en" and kind == "ui":
+            records[0][key] = {"source": "Mode clair", "target": "Light mode"}
+        return records
+
+    monkeypatch.setattr(tx, "publications", publications)
+    english = translator.get("/en/translation-jobs").get_data(as_text=True)
+    assert '"Mode clair": "Light mode"' in english
+    assert english.index("window.cityTr =") < english.index("js/ui.js")
+    assert b"Light mode" not in translator.get("/translation-jobs").data

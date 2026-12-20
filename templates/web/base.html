@@ -1,9 +1,15 @@
 <!doctype html>
-<html lang="fr">
+<html lang="{{ g.locale|default('fr') }}" dir="{{ locale_direction|default('ltr') }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ page_title }} | Central City Scrutinizer</title>
+    {% if published_locales %}
+    <link rel="canonical" href="{{ request.host_url.rstrip('/') }}{{ locale_link(g.locale, false) }}">
+    {% for code in published_locales %}
+    <link rel="alternate" hreflang="{{ code }}" href="{{ request.host_url.rstrip('/') }}{{ locale_link(code, false) }}">
+    {% endfor %}
+    {% endif %}
     <script>
         document.documentElement.dataset.theme = localStorage.getItem('projetcity-theme') || 'light';
         if (localStorage.getItem('projetcity-sidebar') === 'collapsed') document.documentElement.classList.add('sidebar-pre-collapsed');
@@ -73,6 +79,20 @@
         </aside>
 
         <main class="main-panel">
+            {% if translation_access or locale_options|length > 1 %}
+            <nav aria-label="Langues" style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap">
+                {% for l in locale_options %}
+                <a hreflang="{{ l.code }}" href="{{ locale_link(l.code) }}" {% if g.locale == l.code %}aria-current="page"{% endif %}>{{ l.name }}{% if l.state == 'draft' %} · aperçu{% endif %}</a>
+                {% endfor %}
+                {% if translation_access %}
+                {% set kind_id = translation_target|default(('ui',0)) %}
+                <a href="{{ url_for('translations.index', kind=kind_id[0], ident=kind_id[1], lang=g.locale if g.locale != 'fr' else none) }}">Langues et traductions</a>
+                {% endif %}
+            </nav>
+            {% endif %}
+            {% for warning in g.translation_warnings|unique %}
+            <p role="status">{{ warning }} · <a href="{{ locale_link('fr') }}">Voir l’original</a></p>
+            {% endfor %}
             <header class="hero-bar">
                 {% block hero_title %}<h1>{{ page_title }}</h1>{% endblock %}
                 {% block hero_extras %}{% endblock %}

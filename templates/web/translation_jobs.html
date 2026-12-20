@@ -1,0 +1,102 @@
+{% extends "web/base.html" %}
+{% from "web/_ai_provider_picker.html" import ai_provider_picker %}
+{% set labels = dict(preview="Aperçu", running="En cours", paused="En pause", done="Terminé",
+                     cancelled="Annulé", ready="À traiter", busy="En traitement", success="À réviser",
+                     skipped="Ignoré", error="Erreur", uncertain="Incertain") %}
+{% block content %}
+<div id="jobs" data-csrf="{{ translation_csrf() }}" data-preview="{{ url_for('jobs.preview') }}">
+    <nav><a href="{{ url_for('translations.index', lang=job.lang if job else request.args.get('lang')) }}">Centre de traduction</a>
+        · <a href="{{ url_for('jobs.index') }}">Nouveau lot</a></nav>
+    <p role="alert" id="job-message"></p>
+    <section class="card" style="padding:1rem;overflow-wrap:anywhere">
+    {% if not job %}
+        <h2>Préparer un lot</h2>
+        <form id="job-preview" method="post" action="{{ url_for('jobs.preview') }}">
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:1rem">
+                <label>Langue
+                    <select class="opt-input" name="lang">
+                    {% for code,name in languages.items() %}
+                        <option value="{{ code }}" {% if code == request.args.get('lang') %}selected{% endif %}>{{ name }} ({{ code }})</option>
+                    {% endfor %}
+                    </select>
+                </label>
+                <label>Type
+                    <select class="opt-input" name="kind">
+                    {% for code,name in kinds.items() %}
+                        <option value="{{ code }}" {% if code == request.args.get('kind') %}selected{% endif %}>{{ name }}</option>
+                    {% endfor %}
+                    </select>
+                </label>
+                <label>Pays (séparateur : ;) <input class="opt-input" name="country" placeholder="Canada ; France"></label>
+                <label>Région <input class="opt-input" name="region" placeholder="Nom français, ex. Québec"></label>
+                <label>Sections <input class="opt-input" name="keys" placeholder="Clés séparées par des virgules"></label>
+                <label>Sections à traduire
+                    <select class="opt-input" name="status">
+                        <option value="missing">Manquantes</option><option value="stale">Périmées</option>
+                    </select>
+                </label>
+                <label>Priorité
+                    <select class="opt-input" name="priority">
+                        <option value="name">Ordre alphabétique</option><option value="id">Identifiant</option>
+                        <option value="volume">Plus longs textes</option>
+                    </select>
+                </label>
+                <label>Fiches ou groupes <input class="opt-input" type="number" name="limit" value="25" min="1" max="100" required></label>
+            </div>
+            <p>Sans filtre, toutes les sections admissibles sont incluses. L’interface est découpée par groupes de 20 clés.</p>
+            {{ ai_provider_picker() }}
+            <p><button type="submit">Prévisualiser sans appel IA</button></p>
+        </form>
+    {% else %}
+        {% set cfg = job.settings %}
+        {% set states = job.entries|map(attribute="state")|list %}
+        {% set total = job.entries|length %}
+        <h2>Lot nº {{ job.id }} · {{ languages[job.lang] }} · {{ kinds[job.kind] }} · {{ labels[job.state] }}</h2>
+        <p>{{ cfg.country }} {{ cfg.region }} · {{ "Manquantes" if cfg.status == "missing" else "Périmées" }}
+            · {{ cfg.provider }} / {{ cfg.model }} · Tarif non disponible</p>
+        <p>{{ total }} sur {{ cfg.eligible }} éléments admissibles · {{ cfg.excluded }} fiches exclues
+            · {{ job.entries|sum(attribute="chars") }} caractères</p>
+        <p id="job-progress" role="status">{{ total - states.count("ready") - states.count("busy") }} / {{ total }} traités
+            · {{ job.entries|sum(attribute="tokens") }} jetons connus</p>
+        <p>Les propositions nécessitent une révision humaine. Fermer la page arrête les demandes suivantes, pas celle en cours.</p>
+        <div id="job-actions" data-url="{{ url_for('jobs.act', job_id=job.id) }}" data-revision="{{ job.revision }}">
+        {% if job.expired %}
+            <button data-action="recover">Signaler l’opération expirée comme incertaine</button>
+        {% elif job.operation %}
+            Traitement en cours. <a href="{{ url_for('jobs.index',job=job.id) }}">Actualiser</a> · Verrou jusqu’au {{ job.lease_until }}
+        {% else %}
+            {% if job.state in ("preview","paused","running") %}
+                <button data-action="start">{{ "Confirmer et lancer" if job.state == "preview" else "Reprendre" }}</button>
+            {% elif job.state == "done" %}
+                {% if "error" in states or "uncertain" in states %}
+                    <button data-action="retry" data-uncertain="{{ '1' if 'uncertain' in states else '0' }}">Relancer les échecs uniquement</button>
+                {% endif %}
+                {% if cfg.eligible > total %}<button data-action="next" data-id="{{ job.id }}">Prévisualiser les suivants</button>{% endif %}
+            {% endif %}
+        {% endif %}
+            <button data-action="pause" {% if job.state != "running" or job.expired %}hidden{% endif %}>Pause</button>
+            <button data-action="cancel" {% if job.state in ("cancelled","done") or job.expired %}hidden{% endif %}>Annuler le reste</button>
+        </div>
+        <div style="overflow-x:auto">
+            <table style="width:100%;text-align:left">
+                <thead><tr><th>Fiche</th><th>Sections</th><th>État</th><th>Jetons</th></tr></thead>
+                <tbody>
+                {% for entry in job.entries %}
+                    <tr><td><a href="{{ url_for('translations.index',lang=job.lang,kind=job.kind,ident=entry.ident) }}">{{ entry.name }} · {{ loop.index if job.kind == 'ui' else entry.ident }}</a></td>
+                        <td>{{ entry.hashes|join(", ") }}</td><td>{{ labels[entry.state] }} {{ entry.error }}</td><td>{{ entry.tokens }}</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% endif %}
+    </section>
+    <h2>Mes lots récents</h2>
+    <ul>{% for row in recent %}
+        <li><a href="{{ url_for('jobs.index', job=row.id) }}">Nº {{ row.id }} · {{ languages[row.lang] }} · {{ kinds[row.kind] }}
+            · {{ labels[row.state] }} · {{ row.created_at.strftime('%d/%m/%Y %H:%M') }}</a></li>
+    {% else %}<li>Aucun lot.</li>{% endfor %}</ul>
+</div>
+{% endblock %}
+{% block scripts_extra %}
+<script src="{{ url_for('static',filename='js/translation_jobs.js') }}" defer></script>
+{% endblock %}
