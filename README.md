@@ -77,15 +77,14 @@ python scripts\migrate_sqlite_to_postgres.py --pg-dsn "$env:PROJETCITY_DATABASE_
 
 ---
 
-## AI Lab — villes et pays
+## AI Lab — villes, régions et pays
 
 Avec OpenRouter, AI Lab demande un effort de raisonnement réduit. Les plafonds de
-sortie sont de 8 000 jetons par étape pour les villes, y compris lors de la
-régénération depuis la fiche, avec le même effort réduit. Les consignes limitent
-l’historique et la fiche à 1 600 mots chacun. Pour les pays, les plafonds dans
-AI Lab sont de 4 000, 4 000 et 8 000. Le total déclaré inclut aussi la demande.
+sortie sont de 8 000 jetons par étape pour les villes, régions et pays, y compris
+la régénération depuis la fiche et la création de régions depuis un pays.
+Le total déclaré inclut aussi la demande. Mammouth conserve ses propres plafonds.
 Une réponse vide ou tronquée ne valide pas l’étape.
-Le lancement des trois étapes s’arrête au premier échec sans réessai automatique.
+Dans AI Lab, le lancement des trois étapes s’arrête au premier échec sans réessai automatique.
 Les jetons déclarés par le fournisseur restent comptés même en cas d’échec.
 Utiliser le bouton de l’étape concernée pour ne pas repayer les autres.
 

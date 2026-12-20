@@ -424,6 +424,8 @@ def generate_city(
 ) -> dict[str, Any]:
     """Fill ``{CITY_INPUT}`` in the prompt and send it to the active provider."""
     final_prompt = prompt_text.replace("{CITY_INPUT}", city_input)
+    if lab_step and resolve_provider(provider) == "openrouter":
+        max_tokens = 8000
     return chat_completion(api_key, model, final_prompt, provider=provider, max_tokens=max_tokens,
                            temperature=temperature, lab_step=lab_step)
 

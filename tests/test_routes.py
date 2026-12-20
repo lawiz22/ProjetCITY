@@ -535,13 +535,16 @@ class TestCityPdf:
 
 
 class TestAiProviders:
-    def test_openrouter_city_steps_in_lab_and_regeneration(self, client, db_conn, monkeypatch):
+    def test_openrouter_steps_in_lab_and_regeneration(self, client, db_conn, monkeypatch):
         from unittest.mock import Mock
         from app.services import ai_service
 
         uid = db_conn.execute("""INSERT INTO app_user(username,email,password_hash,role,is_approved)
             VALUES('history-test','history@example.invalid','unused','admin',true)
             RETURNING user_id""").fetchone()["user_id"]
+        db_conn.execute("INSERT INTO dim_country(country_name,country_slug) VALUES('Testland','testland')")
+        db_conn.execute("""INSERT INTO dim_region(region_name,region_slug,country_name)
+                           VALUES('Testregion','testregion','Testland')""")
         db_conn.commit()
         with client.session_transaction() as session:
             session["user_id"] = uid
@@ -553,9 +556,13 @@ class TestAiProviders:
         monkeypatch.setattr(ai_service, "load_settings", lambda: {"api_key": "mock", "provider": "openrouter"})
         try:
             for path, fields in (
-                ("/options/generate", dict(lab_step="city", city_input="Montréal",
-                                           prompt_text="Histoire de {CITY_INPUT}", max_tokens=4000)),
+                ("/options/generate", dict(city_input="Testregion",
+                                           prompt_text="Histoire de {CITY_INPUT}", max_tokens=2000)),
                 ("/ai-lab/regen-step", dict(entity_type="city", slug="montreal")),
+                ("/ai-lab/regen-step", dict(entity_type="region", slug="testregion")),
+                ("/ai-lab/regen-step", dict(entity_type="country", slug="testland")),
+                ("/countries/testland/regions-list/generate", {}),
+                ("/countries/testland/regions-list/create-region", dict(region_name="Autre")),
             ):
                 steps = (1, 2, 3) if "entity_type" in fields else (None,)
                 for step in steps:
@@ -568,7 +575,13 @@ class TestAiProviders:
                     post.assert_called_once()
                     payload = post.call_args.kwargs["json"]
                     assert payload["max_tokens"] == 8000 and payload["reasoning"]["effort"] == "low"
+            post.reset_mock()
+            ai_service.generate_city("mock", "mock", "", "test", provider="mammouth",
+                                     max_tokens=2000, lab_step=True)
+            assert post.call_args.kwargs["json"]["max_tokens"] == 2000
         finally:
+            db_conn.execute("DELETE FROM dim_region WHERE region_slug='testregion'")
+            db_conn.execute("DELETE FROM dim_country WHERE country_slug='testland'")
             db_conn.execute("DELETE FROM app_user WHERE user_id=%s", (uid,))
             db_conn.commit()
 

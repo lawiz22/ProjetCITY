@@ -1364,7 +1364,7 @@ def country_regions_list_generate(country_slug: str) -> Response:
         '{"regions": ["Nom1", "Nom2", "Nom3"]}\n'
         "Aucune explication, aucun texte hors du JSON."
     )
-    result = generate_city(api_key, model, country_name, prompt, max_tokens=1500, temperature=0.2)
+    result = generate_city(api_key, model, country_name, prompt, max_tokens=1500, temperature=0.2, lab_step=True)
     if not result.get("success"):
         return jsonify({"success": False, "error": f"IA: {result.get('error', 'inconnu')}"})
 
@@ -1449,7 +1449,7 @@ def country_regions_list_create_region(country_slug: str) -> Response:
     step1_prompt = load_prompt("region_data_step1.txt")
     if not step1_prompt:
         return jsonify({"success": False, "error": "Prompt region_data_step1.txt introuvable."})
-    r1 = generate_city(api_key, model, prompt_input, step1_prompt, max_tokens=2000)
+    r1 = generate_city(api_key, model, prompt_input, step1_prompt, max_tokens=2000, lab_step=True)
     if not r1.get("success"):
         return jsonify({"success": False, "error": f"IA Step 1: {r1.get('error', 'inconnu')}"})
     stats_text = (r1.get("reply") or "").strip()
@@ -1482,7 +1482,7 @@ def country_regions_list_create_region(country_slug: str) -> Response:
     # --- Step 2: historical periods -----------------------------------------
     step2_prompt = load_prompt("region_data_step2.txt")
     if step2_prompt:
-        r2 = generate_city(api_key, model, prompt_input, step2_prompt, max_tokens=4000)
+        r2 = generate_city(api_key, model, prompt_input, step2_prompt, max_tokens=4000, lab_step=True)
         if r2.get("success"):
             periods_text = (r2.get("reply") or "").strip()
             try:
@@ -1503,7 +1503,7 @@ def country_regions_list_create_region(country_slug: str) -> Response:
     # --- Step 3: fiche complète ---------------------------------------------
     step3_prompt = load_prompt("region_data_step3.txt")
     if step3_prompt:
-        r3 = generate_city(api_key, model, prompt_input, step3_prompt, max_tokens=8000)
+        r3 = generate_city(api_key, model, prompt_input, step3_prompt, max_tokens=8000, lab_step=True)
         if r3.get("success"):
             fiche_text = (r3.get("reply") or "").strip()
             try:
@@ -5052,7 +5052,7 @@ def geo_coverage_expand_ref():
 
         result = generate_city(
             api_key, model, "", prompt,
-            max_tokens=2000, temperature=0.2 if initial_request else 0.7,
+            max_tokens=2000, temperature=0.2 if initial_request else 0.7, lab_step=True,
         )
         if not result.get("success"):
             continue
@@ -5245,7 +5245,7 @@ def geo_coverage_expand_regions():
 
         result = generate_city(
             api_key, model, "", prompt,
-            max_tokens=2000, temperature=0.2 if initial_request else 0.7,
+            max_tokens=2000, temperature=0.2 if initial_request else 0.7, lab_step=True,
         )
         if not result.get("success"):
             continue
@@ -5607,9 +5607,6 @@ def ai_models() -> Response:
     })
 
 
-_OPENROUTER_CITY_MAX_TOKENS = 8000
-
-
 @web.route("/options/generate", methods=["POST"])
 @collaborator_required
 def options_generate() -> Response:
@@ -5630,11 +5627,8 @@ def options_generate() -> Response:
         return jsonify({"success": False, "error": "Le prompt est vide."})
 
     max_tokens = int(request.form.get("max_tokens", 2000))
-    kind = request.form.get("lab_step", "")
-    if kind == "city" and settings["provider"] == "openrouter":
-        max_tokens = _OPENROUTER_CITY_MAX_TOKENS
     result = generate_city(api_key, model, city_input, prompt_text, max_tokens=max_tokens,
-                           lab_step=kind in ("city", "country"))
+                           lab_step=True)
     if result.get("success") or result.get("tokens"):
         result["tokens_total"] = load_settings().get("tokens_used", 0)
     return jsonify(result)
@@ -6276,10 +6270,9 @@ def ai_lab_regen_step() -> Response:
     if not prompt_text:
         return jsonify({"success": False, "error": f"Prompt introuvable : {prompt_file}"})
 
-    openrouter_city = entity_type == "city" and settings["provider"] == "openrouter"
-    max_tokens = _OPENROUTER_CITY_MAX_TOKENS if openrouter_city else _REGEN_MAX_TOKENS[entity_type, step]
+    max_tokens = _REGEN_MAX_TOKENS[entity_type, step]
     ai_result = generate_city(api_key, model, prompt_input, prompt_text, max_tokens=max_tokens,
-                              lab_step=openrouter_city)
+                              lab_step=True)
     if not ai_result.get("success"):
         return jsonify({"success": False, "error": f"IA: {ai_result.get('error', 'inconnu')}"})
 
@@ -6768,7 +6761,7 @@ def ai_lab_refine_event_generate() -> Response:
         source_text = "\n".join(lines)
 
     # city_input = source_text so {CITY_INPUT} in prompt gets replaced with event text
-    result = generate_city(api_key, model, source_text, prompt_text, max_tokens=4000, temperature=0.3)
+    result = generate_city(api_key, model, source_text, prompt_text, max_tokens=4000, temperature=0.3, lab_step=True)
     if result.get("success"):
         result["tokens_total"] = load_settings().get("tokens_used", 0)
     return jsonify(result)
@@ -6830,7 +6823,7 @@ def ai_lab_refine_event_synthesize() -> Response:
 
     prompt_text = load_prompt("event_synthesize.txt").replace("{NEW_TEXT}", new_text)
     # {CITY_INPUT} will be replaced with source_text (original) by generate_city
-    result = generate_city(api_key, model, source_text, prompt_text, max_tokens=4000, temperature=0.2)
+    result = generate_city(api_key, model, source_text, prompt_text, max_tokens=4000, temperature=0.2, lab_step=True)
     if result.get("success"):
         result["tokens_total"] = load_settings().get("tokens_used", 0)
     return jsonify(result)
@@ -7394,7 +7387,7 @@ def ai_lab_refine_person_generate() -> Response:
                 lines.append(f"{loc.get('region', '')}, {loc.get('country', '')}, {loc.get('role', 'primary')}")
         source_text = "\n".join(lines)
 
-    result = generate_city(api_key, model, source_text, prompt_text, max_tokens=4000, temperature=0.3)
+    result = generate_city(api_key, model, source_text, prompt_text, max_tokens=4000, temperature=0.3, lab_step=True)
     if result.get("success"):
         result["tokens_total"] = load_settings().get("tokens_used", 0)
     return jsonify(result)
@@ -7463,7 +7456,7 @@ def ai_lab_refine_person_synthesize() -> Response:
         source_text = "\n".join(lines)
 
     prompt_text = load_prompt("person_synthesize.txt").replace("{NEW_TEXT}", new_text)
-    result = generate_city(api_key, model, source_text, prompt_text, max_tokens=4000, temperature=0.2)
+    result = generate_city(api_key, model, source_text, prompt_text, max_tokens=4000, temperature=0.2, lab_step=True)
     if result.get("success"):
         result["tokens_total"] = load_settings().get("tokens_used", 0)
     return jsonify(result)
@@ -7979,7 +7972,7 @@ def ai_lab_refine_monument_generate() -> Response:
                 lines.append(f"{loc.get('region', '')}, {loc.get('country', '')}, {loc.get('role', 'primary')}")
         source_text = "\n".join(lines)
 
-    result = generate_city(api_key, model, source_text, prompt_text, max_tokens=4000, temperature=0.3)
+    result = generate_city(api_key, model, source_text, prompt_text, max_tokens=4000, temperature=0.3, lab_step=True)
     if result.get("success"):
         result["tokens_total"] = load_settings().get("tokens_used", 0)
     return jsonify(result)
@@ -8048,7 +8041,7 @@ def ai_lab_refine_monument_synthesize() -> Response:
         source_text = "\n".join(lines)
 
     prompt_text = load_prompt("monument_synthesize.txt").replace("{NEW_TEXT}", new_text)
-    result = generate_city(api_key, model, source_text, prompt_text, max_tokens=4000, temperature=0.2)
+    result = generate_city(api_key, model, source_text, prompt_text, max_tokens=4000, temperature=0.2, lab_step=True)
     if result.get("success"):
         result["tokens_total"] = load_settings().get("tokens_used", 0)
     return jsonify(result)
@@ -8293,7 +8286,7 @@ def ai_lab_refine_legend_generate() -> Response:
                 lines.append(f"{loc.get('region', '')}, {loc.get('country', '')}, {loc.get('role', 'primary')}")
         source_text = "\n".join(lines)
 
-    result = generate_city(api_key, model, source_text, prompt_text, max_tokens=4000, temperature=0.3)
+    result = generate_city(api_key, model, source_text, prompt_text, max_tokens=4000, temperature=0.3, lab_step=True)
     if result.get("success"):
         result["tokens_total"] = load_settings().get("tokens_used", 0)
     return jsonify(result)
@@ -8471,7 +8464,7 @@ def ai_lab_refine_city_generate() -> Response:
     if city is None:
         return jsonify({"success": False, "error": "Ville introuvable."})
 
-    result = generate_city(api_key, model, source_text, prompt_text, max_tokens=4000, temperature=0.3)
+    result = generate_city(api_key, model, source_text, prompt_text, max_tokens=4000, temperature=0.3, lab_step=True)
     if result.get("success"):
         result["tokens_total"] = load_settings().get("tokens_used", 0)
     return jsonify(result)
@@ -8502,7 +8495,7 @@ def ai_lab_refine_city_synthesize() -> Response:
         return jsonify({"success": False, "error": "Ville introuvable."})
 
     prompt_text = load_prompt("city_refine.txt").replace("{NEW_TEXT}", new_text)
-    result = generate_city(api_key, model, source_text, prompt_text, max_tokens=4000, temperature=0.2)
+    result = generate_city(api_key, model, source_text, prompt_text, max_tokens=4000, temperature=0.2, lab_step=True)
     if result.get("success"):
         result["tokens_total"] = load_settings().get("tokens_used", 0)
     return jsonify(result)
@@ -8785,7 +8778,7 @@ def ai_lab_refine_region_generate() -> Response:
     if region is None:
         return jsonify({"success": False, "error": "Région introuvable."})
 
-    result = generate_city(api_key, model, source_text, prompt_text, max_tokens=4000, temperature=0.3)
+    result = generate_city(api_key, model, source_text, prompt_text, max_tokens=4000, temperature=0.3, lab_step=True)
     if result.get("success"):
         result["tokens_total"] = load_settings().get("tokens_used", 0)
     return jsonify(result)
@@ -8816,7 +8809,7 @@ def ai_lab_refine_region_synthesize() -> Response:
         return jsonify({"success": False, "error": "Région introuvable."})
 
     prompt_text = load_prompt("region_refine.txt").replace("{NEW_TEXT}", new_text)
-    result = generate_city(api_key, model, source_text, prompt_text, max_tokens=4000, temperature=0.2)
+    result = generate_city(api_key, model, source_text, prompt_text, max_tokens=4000, temperature=0.2, lab_step=True)
     if result.get("success"):
         result["tokens_total"] = load_settings().get("tokens_used", 0)
     return jsonify(result)
@@ -9087,7 +9080,7 @@ def ai_lab_refine_country_generate() -> Response:
     if country is None:
         return jsonify({"success": False, "error": "Pays introuvable."})
 
-    result = generate_city(api_key, model, source_text, prompt_text, max_tokens=4000, temperature=0.3)
+    result = generate_city(api_key, model, source_text, prompt_text, max_tokens=4000, temperature=0.3, lab_step=True)
     if result.get("success"):
         result["tokens_total"] = load_settings().get("tokens_used", 0)
     return jsonify(result)
@@ -9118,7 +9111,7 @@ def ai_lab_refine_country_synthesize() -> Response:
         return jsonify({"success": False, "error": "Pays introuvable."})
 
     prompt_text = load_prompt("country_refine.txt").replace("{NEW_TEXT}", new_text)
-    result = generate_city(api_key, model, source_text, prompt_text, max_tokens=4000, temperature=0.2)
+    result = generate_city(api_key, model, source_text, prompt_text, max_tokens=4000, temperature=0.2, lab_step=True)
     if result.get("success"):
         result["tokens_total"] = load_settings().get("tokens_used", 0)
     return jsonify(result)

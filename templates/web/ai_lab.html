@@ -1889,11 +1889,9 @@
     }
 
     /* ---- Generic step runner (returns a Promise) ---- */
-    function appendLabOptions(fd, kind, limit) {
+    function appendLabOptions(fd, limit) {
         ProjetCityAI.append(fd);
-        var maxTokens = fd.get('provider') === 'openrouter' ? Math.max(4000, limit) : limit;
-        fd.append('max_tokens', String(maxTokens));
-        fd.append('lab_step', kind);
+        fd.append('max_tokens', String(limit));
     }
 
     function readLabResult(data, stripFences) {
@@ -1927,7 +1925,7 @@
         var fd = new FormData();
         fd.append('city_input', city);
         fd.append('prompt_text', promptEl.value);
-        appendLabOptions(fd, 'city', opts.maxTokens);
+        appendLabOptions(fd, opts.maxTokens);
 
         return fetch(generateUrl, { method: 'POST', body: fd })
             .then(function(r) { return r.json(); })
@@ -2480,7 +2478,7 @@
         var fd = new FormData();
         fd.append('city_input', name);
         fd.append('prompt_text', document.getElementById(o.prompt).value);
-        appendLabOptions(fd, 'country', o.tokens);
+        appendLabOptions(fd, o.tokens);
         return fetch(generateUrl, { method: 'POST', body: fd })
             .then(function(r) { return r.json(); })
             .then(function(data) {
@@ -2614,48 +2612,7 @@
     });
 
     /* ---- Region Step 1 — Population ---- */
-    var region1GenBtn  = document.getElementById('region1-generate');
-    var region1Prompt  = document.getElementById('region1-prompt');
-    var region1ResWrap = document.getElementById('region1-result-wrap');
-    var region1Result  = document.getElementById('region1-result');
-    var region1Check   = document.getElementById('region-step1-check');
-
-    region1GenBtn.addEventListener('click', function() {
-        var name = regionInput.value.trim();
-        if (!name) { alert('Entrez un nom de région.'); return; }
-        region1GenBtn.disabled = true;
-        region1GenBtn.textContent = '⏳ Génération en cours…';
-        region1ResWrap.style.display = '';
-        region1Result.value = 'Interrogation de ' + modelSelect.value + '…';
-
-        var fd = new FormData();
-        fd.append('city_input', name);
-        ProjetCityAI.append(fd);
-        fd.append('prompt_text', region1Prompt.value);
-        fd.append('max_tokens', '2000');
-
-        fetch(generateUrl, { method: 'POST', body: fd })
-            .then(function(r) { return r.json(); })
-            .then(function(data) {
-                region1GenBtn.disabled = false;
-                region1GenBtn.textContent = '🚀 Générer Step 1';
-                if (data.success) {
-                    var text = data.reply.replace(/^```python\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/i, '');
-                    region1Result.value = text;
-                    if (data.tokens_total !== undefined) tokenEl.textContent = data.tokens_total;
-                    region1Check.classList.add('visible');
-                    regionStepDone[1] = true;
-                    checkRegionAllDone();
-                } else {
-                    region1Result.value = '❌ ERREUR : ' + data.error;
-                }
-            })
-            .catch(function(err) {
-                region1GenBtn.disabled = false;
-                region1GenBtn.textContent = '🚀 Générer Step 1';
-                region1Result.value = '❌ Erreur réseau : ' + err.message;
-            });
-    });
+    var region1Result = document.getElementById('region1-result');
 
     document.getElementById('region1-copy').addEventListener('click', function() {
         region1Result.select();
@@ -2667,47 +2624,7 @@
     });
 
     /* ---- Region Step 2 — Périodes historiques ---- */
-    var region2GenBtn  = document.getElementById('region2-generate');
-    var region2Prompt  = document.getElementById('region2-prompt');
-    var region2ResWrap = document.getElementById('region2-result-wrap');
-    var region2Result  = document.getElementById('region2-result');
-    var region2Check   = document.getElementById('region-step2-check');
-
-    region2GenBtn.addEventListener('click', function() {
-        var name = regionInput.value.trim();
-        if (!name) { alert('Entrez un nom de région.'); return; }
-        region2GenBtn.disabled = true;
-        region2GenBtn.textContent = '⏳ Génération en cours…';
-        region2ResWrap.style.display = '';
-        region2Result.value = 'Interrogation de ' + modelSelect.value + '…';
-
-        var fd = new FormData();
-        fd.append('city_input', name);
-        ProjetCityAI.append(fd);
-        fd.append('prompt_text', region2Prompt.value);
-        fd.append('max_tokens', '4000');
-
-        fetch(generateUrl, { method: 'POST', body: fd })
-            .then(function(r) { return r.json(); })
-            .then(function(data) {
-                region2GenBtn.disabled = false;
-                region2GenBtn.textContent = '🚀 Générer Step 2';
-                if (data.success) {
-                    region2Result.value = data.reply;
-                    if (data.tokens_total !== undefined) tokenEl.textContent = data.tokens_total;
-                    region2Check.classList.add('visible');
-                    regionStepDone[2] = true;
-                    checkRegionAllDone();
-                } else {
-                    region2Result.value = '❌ ERREUR : ' + data.error;
-                }
-            })
-            .catch(function(err) {
-                region2GenBtn.disabled = false;
-                region2GenBtn.textContent = '🚀 Générer Step 2';
-                region2Result.value = '❌ Erreur réseau : ' + err.message;
-            });
-    });
+    var region2Result = document.getElementById('region2-result');
 
     document.getElementById('region2-copy').addEventListener('click', function() {
         region2Result.select();
@@ -2719,47 +2636,7 @@
     });
 
     /* ---- Region Step 3 — Fiche complète ---- */
-    var region3GenBtn  = document.getElementById('region3-generate');
-    var region3Prompt  = document.getElementById('region3-prompt');
-    var region3ResWrap = document.getElementById('region3-result-wrap');
-    var region3Result  = document.getElementById('region3-result');
-    var region3Check   = document.getElementById('region-step3-check');
-
-    region3GenBtn.addEventListener('click', function() {
-        var name = regionInput.value.trim();
-        if (!name) { alert('Entrez un nom de région.'); return; }
-        region3GenBtn.disabled = true;
-        region3GenBtn.textContent = '⏳ Génération en cours…';
-        region3ResWrap.style.display = '';
-        region3Result.value = 'Interrogation de ' + modelSelect.value + '…';
-
-        var fd = new FormData();
-        fd.append('city_input', name);
-        ProjetCityAI.append(fd);
-        fd.append('prompt_text', region3Prompt.value);
-        fd.append('max_tokens', '8000');
-
-        fetch(generateUrl, { method: 'POST', body: fd })
-            .then(function(r) { return r.json(); })
-            .then(function(data) {
-                region3GenBtn.disabled = false;
-                region3GenBtn.textContent = '🚀 Générer Step 3';
-                if (data.success) {
-                    region3Result.value = data.reply;
-                    if (data.tokens_total !== undefined) tokenEl.textContent = data.tokens_total;
-                    region3Check.classList.add('visible');
-                    regionStepDone[3] = true;
-                    checkRegionAllDone();
-                } else {
-                    region3Result.value = '❌ ERREUR : ' + data.error;
-                }
-            })
-            .catch(function(err) {
-                region3GenBtn.disabled = false;
-                region3GenBtn.textContent = '🚀 Générer Step 3';
-                region3Result.value = '❌ Erreur réseau : ' + err.message;
-            });
-    });
+    var region3Result = document.getElementById('region3-result');
 
     document.getElementById('region3-copy').addEventListener('click', function() {
         region3Result.select();
@@ -2788,56 +2665,44 @@
         var resWrap = document.getElementById(o.wrap);
         var resEl = document.getElementById(o.result);
         var checkEl = document.getElementById(o.check);
+        regionStepDone[num] = false;
+        checkEl.classList.remove('visible');
+        document.getElementById('add-region-panel').style.display = 'none';
         genBtn.disabled = true;
         genBtn.textContent = '⏳ Génération en cours…';
         resWrap.style.display = '';
         resEl.value = 'Interrogation de ' + modelSelect.value + '…';
         var fd = new FormData();
         fd.append('city_input', name);
-        ProjetCityAI.append(fd);
+        appendLabOptions(fd, o.tokens);
         fd.append('prompt_text', document.getElementById(o.prompt).value);
-        fd.append('max_tokens', o.tokens);
         return fetch(generateUrl, { method: 'POST', body: fd })
             .then(function(r) { return r.json(); })
             .then(function(data) {
                 genBtn.disabled = false;
                 genBtn.textContent = o.label;
-                if (data.success) {
-                    var text = data.reply;
-                    if (o.strip) text = text.replace(/^```python\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/i, '');
-                    resEl.value = text;
-                    if (data.tokens_total !== undefined) tokenEl.textContent = data.tokens_total;
-                    checkEl.classList.add('visible');
-                    regionStepDone[num] = true;
-                    checkRegionAllDone();
-                    return true;
-                } else {
-                    resEl.value = '❌ ERREUR : ' + data.error;
-                    throw new Error(data.error);
-                }
+                resEl.value = readLabResult(data, o.strip);
+                checkEl.classList.add('visible');
+                regionStepDone[num] = true;
+                checkRegionAllDone();
             })
             .catch(function(err) {
+                resEl.value = '❌ ERREUR : ' + err.message;
                 genBtn.disabled = false;
                 genBtn.textContent = o.label;
                 throw err;
             });
     }
 
-    function runRegionStepWithRetry(num, maxRetries) {
-        var attempt = 0;
-        function tryOnce() {
-            attempt++;
-            regionGenAllStatus.innerHTML = '⏳ Step ' + num + '/3 en cours… ' + (attempt > 1 ? '(tentative ' + attempt + '/' + maxRetries + ')' : '');
+    [1, 2, 3].forEach(function(num) {
+        document.getElementById('region' + num + '-generate').addEventListener('click', function() {
+            if (!regionInput.value.trim()) { alert('Entrez un nom de région.'); return; }
+            regionGenAllStatus.style.display = 'none';
             return runRegionStep(num).catch(function(err) {
-                if (attempt < maxRetries) {
-                    regionGenAllStatus.innerHTML = '⚠️ Step ' + num + ' échoué — nouvelle tentative dans 3s…';
-                    return new Promise(function(resolve) { setTimeout(resolve, 3000); }).then(tryOnce);
-                }
-                throw new Error('Step ' + num + ' échoué après ' + maxRetries + ' tentatives : ' + err.message);
+                document.getElementById('region' + num + '-result').value = '❌ ERREUR : ' + err.message;
             });
-        }
-        return tryOnce();
-    }
+        });
+    });
 
     regionGenAllBtn.addEventListener('click', function() {
         var name = regionInput.value.trim();
@@ -2846,9 +2711,7 @@
         regionGenAllBtn.textContent = '⏳ Génération en cours…';
         regionGenAllStatus.style.display = '';
         regionGenAllStatus.className = 'generate-all-status';
-        runRegionStepWithRetry(1, 3)
-            .then(function() { return runRegionStepWithRetry(2, 3); })
-            .then(function() { return runRegionStepWithRetry(3, 3); })
+        runLabSteps(runRegionStep, regionGenAllStatus)
             .then(function() {
                 regionGenAllBtn.disabled = false;
                 regionGenAllBtn.textContent = '🦣 Générer les 3 étapes';
@@ -2858,7 +2721,7 @@
             .catch(function(err) {
                 regionGenAllBtn.disabled = false;
                 regionGenAllBtn.textContent = '🦣 Générer les 3 étapes';
-                regionGenAllStatus.innerHTML = '❌ ' + err.message;
+                regionGenAllStatus.textContent = '❌ ' + err.message;
                 regionGenAllStatus.className = 'generate-all-status generate-all-error';
             });
     });
