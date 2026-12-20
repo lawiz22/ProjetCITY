@@ -5607,6 +5607,10 @@ def ai_models() -> Response:
     })
 
 
+def _city_history_openrouter(provider: str, kind: str, step: int) -> bool:
+    return provider == "openrouter" and kind == "city" and step == 2
+
+
 @web.route("/options/generate", methods=["POST"])
 @collaborator_required
 def options_generate() -> Response:
@@ -5627,8 +5631,11 @@ def options_generate() -> Response:
         return jsonify({"success": False, "error": "Le prompt est vide."})
 
     max_tokens = int(request.form.get("max_tokens", 2000))
+    kind = request.form.get("lab_step", "")
+    if _city_history_openrouter(settings["provider"], kind, request.form.get("step", 0, type=int)):
+        max_tokens = 8000
     result = generate_city(api_key, model, city_input, prompt_text, max_tokens=max_tokens,
-                           lab_step=request.form.get("lab_step") in ("city", "country"))
+                           lab_step=kind in ("city", "country"))
     if result.get("success") or result.get("tokens"):
         result["tokens_total"] = load_settings().get("tokens_used", 0)
     return jsonify(result)
@@ -6270,8 +6277,10 @@ def ai_lab_regen_step() -> Response:
     if not prompt_text:
         return jsonify({"success": False, "error": f"Prompt introuvable : {prompt_file}"})
 
-    max_tokens = _REGEN_MAX_TOKENS.get((entity_type, step), 4000)
-    ai_result = generate_city(api_key, model, prompt_input, prompt_text, max_tokens=max_tokens)
+    history_step = _city_history_openrouter(settings["provider"], entity_type, step)
+    max_tokens = 8000 if history_step else _REGEN_MAX_TOKENS[entity_type, step]
+    ai_result = generate_city(api_key, model, prompt_input, prompt_text, max_tokens=max_tokens,
+                              lab_step=history_step)
     if not ai_result.get("success"):
         return jsonify({"success": False, "error": f"IA: {ai_result.get('error', 'inconnu')}"})
 

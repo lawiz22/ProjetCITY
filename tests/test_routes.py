@@ -535,6 +535,38 @@ class TestCityPdf:
 
 
 class TestAiProviders:
+    def test_openrouter_city_history_in_lab_and_regeneration(self, client, db_conn, monkeypatch):
+        from unittest.mock import Mock
+        from app.services import ai_service
+
+        uid = db_conn.execute("""INSERT INTO app_user(username,email,password_hash,role,is_approved)
+            VALUES('history-test','history@example.invalid','unused','admin',true)
+            RETURNING user_id""").fetchone()["user_id"]
+        db_conn.commit()
+        with client.session_transaction() as session:
+            session["user_id"] = uid
+        response = Mock(status_code=200)
+        response.json.return_value = {"choices": [{"message": {"content": "incomplet"},
+                                                   "finish_reason": "length"}]}
+        post = Mock(return_value=response)
+        monkeypatch.setattr(ai_service.requests, "post", post)
+        monkeypatch.setattr(ai_service, "load_settings", lambda: {"api_key": "mock", "provider": "openrouter"})
+        try:
+            for path, fields in (
+                ("/options/generate", dict(lab_step="city", city_input="Montréal",
+                                           prompt_text="Histoire de {CITY_INPUT}", max_tokens=4000)),
+                ("/ai-lab/regen-step", dict(entity_type="city", slug="montreal")),
+            ):
+                post.reset_mock()
+                result = client.post(path, data=dict(fields, provider="openrouter", model="mock", step=2))
+                assert result.json["success"] is False and "8000" in result.json["error"]
+                post.assert_called_once()
+                payload = post.call_args.kwargs["json"]
+                assert payload["max_tokens"] == 8000 and payload["reasoning"]["effort"] == "low"
+        finally:
+            db_conn.execute("DELETE FROM app_user WHERE user_id=%s", (uid,))
+            db_conn.commit()
+
     def test_city_population_requires_one_value_per_documented_year(self):
         import pytest
         from app.services.city_import import parse_stats_text

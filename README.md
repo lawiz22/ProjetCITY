@@ -80,8 +80,10 @@ python scripts\migrate_sqlite_to_postgres.py --pg-dsn "$env:PROJETCITY_DATABASE_
 ## AI Lab — villes et pays
 
 Avec OpenRouter, AI Lab demande un effort de raisonnement réduit. Les plafonds de
-sortie des étapes 1, 2 et 3 sont de 4 000, 4 000 et 4 000 jetons pour une ville et
+sortie des étapes 1, 2 et 3 sont de 4 000, 8 000 et 4 000 jetons pour une ville et
 de 4 000, 4 000 et 8 000 pour un pays. Le total déclaré inclut aussi la demande.
+L’étape 2 des villes utilise également ce plafond et le raisonnement réduit
+depuis la fiche. La consigne demande un historique de 1 600 mots maximum.
 Une réponse vide ou tronquée ne valide pas l’étape.
 Le lancement des trois étapes s’arrête au premier échec sans réessai automatique.
 Les jetons déclarés par le fournisseur restent comptés même en cas d’échec.

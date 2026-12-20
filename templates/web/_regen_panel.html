@@ -85,7 +85,6 @@
           btn.style.color = '#fff';
           return d;
         }
-        appendLog('error', 'Step ' + num + ' ❌ ' + (d.error || 'Erreur inconnue'));
         throw new Error(d.error || 'Erreur inconnue');
       })
       .catch(function(err){

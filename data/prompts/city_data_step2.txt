@@ -4,7 +4,7 @@ Règles :
 1. Découper l'histoire de la ville en 4 à 6 périodes chronologiques cohérentes (ex: 1800-1850, 1850-1900, etc.)
 2. Chaque période a un TITRE en MAJUSCULES avec la plage d'années et un sous-titre descriptif
 3. Sous le titre, une ligne de séparation : ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-4. 5 à 8 paragraphes par période, chacun commençant par un emoji pertinent
+4. 5 paragraphes courts par période, chacun de 30 à 50 mots et commençant par un emoji pertinent. Limite le document entier à 1 600 mots, titres et synthèses compris.
 5. Chaque paragraphe est dense en faits : dates, noms propres, chiffres de population, événements clés, bâtiments, personnalités, industries
 6. Chaque période se termine par une ligne de synthèse commençant par "= " qui résume l'essence de la période
 7. La dernière période doit aller jusqu'à "AUJOURD'HUI"

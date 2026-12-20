@@ -1928,6 +1928,7 @@
         fd.append('city_input', city);
         fd.append('prompt_text', promptEl.value);
         appendLabOptions(fd, 'city', opts.maxTokens);
+        fd.append('step', String(num));
 
         return fetch(generateUrl, { method: 'POST', body: fd })
             .then(function(r) { return r.json(); })
