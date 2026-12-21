@@ -2,9 +2,11 @@
 
 LABELS = {
     "Photo du monument importée.": "Monument photo imported.",
+    "Photo importée automatiquement.": "Photo automatically imported.",
     "Photos existantes conservées.": "Existing photos preserved.",
     "Aucune photo suffisamment fiable. Fiche créée sans photo.": "No reliable match. Profile created without a photo.",
     "Import photo impossible. Le monument est enregistré.": "Photo import failed. The monument was saved.",
+    "Import photo impossible. La fiche est enregistrée.": "Photo import failed. The profile was saved.",
     "Photo de profil": "Profile picture", "Retirer ma photo": "Remove my picture",
     "Enregistrer la photo": "Save picture",
     "JPG, PNG ou WebP · 5 Mo maximum · recadrage carré automatique":

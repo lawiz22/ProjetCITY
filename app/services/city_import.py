@@ -771,66 +771,26 @@ def _build_region_variants(region: str) -> list[str]:
 
 
 def fetch_and_save_city_photo(city_slug: str, city_name: str, region: str | None, country: str | None) -> dict[str, Any]:
-    """Fetch a photo from Wikipedia and save it locally. Returns status dict."""
+    """Fetch a photo from Wikipedia/Wikidata/Commons and save it locally. Returns status dict."""
+    from .photo_search import city_image, download_validated_image
+
     CITY_PHOTO_DIR.mkdir(parents=True, exist_ok=True)
 
-    # Build candidate titles
-    candidates = [city_name]
-    if region:
-        for rv in _build_region_variants(region):
-            candidates.append(f"{city_name}, {rv}")
-    if country:
-        candidates.append(f"{city_name}, {country}")
+    image = city_image(city_name, region or "", country or "")
+    if image:
+        downloaded = download_validated_image(image)
+        if downloaded:
+            content, ext = downloaded
+            filename = f"{city_slug}{ext}"
+            (CITY_PHOTO_DIR / filename).write_bytes(content)
+            return {
+                "success": True,
+                "filename": filename,
+                "source_page": image.get("source_page", ""),
+                "image_url": image.get("url", ""),
+            }
 
-    image_url = None
-    summary = None
-    searched: list[str] = []
-
-    for title in candidates:
-        s = _fetch_summary(title)
-        if s:
-            img = _select_image(s)
-            if img:
-                image_url, summary = img, s
-                break
-            searched.extend(_search_titles(title))
-
-    if not image_url:
-        for title in searched:
-            s = _fetch_summary(title)
-            if s:
-                img = _select_image(s)
-                if img:
-                    image_url, summary = img, s
-                    break
-
-    if not image_url or not summary:
-        return {"success": False, "error": "Aucune photo trouvée sur Wikipedia."}
-
-    suffix = Path(urlsplit(image_url).path).suffix.lower()
-    if suffix not in {".jpg", ".jpeg", ".png", ".webp"}:
-        suffix = ".jpg"
-    filename = f"{city_slug}{suffix}"
-    destination = CITY_PHOTO_DIR / filename
-
-    last_error: Exception | None = None
-    for attempt in range(4):
-        req = Request(image_url, headers={"User-Agent": USER_AGENT})
-        try:
-            with urlopen(req) as resp:
-                destination.write_bytes(resp.read())
-            last_error = None
-            break
-        except (HTTPError, URLError) as exc:
-            last_error = exc
-            time.sleep(0.8 * (attempt + 1))
-
-    if last_error:
-        return {"success": False, "error": f"Téléchargement échoué: {last_error}"}
-
-    source_page = summary.get("content_urls", {}).get("desktop", {}).get("page", "")
-
-    return {"success": True, "filename": filename, "source_page": source_page}
+    return {"success": False, "error": "Aucune photo fiable trouvée (Wikipedia / Wikidata / Commons)."}
 
 
 def save_uploaded_photo(city_slug: str, file_storage: Any) -> dict[str, Any]:
@@ -1877,14 +1837,13 @@ def fetch_and_save_region_photo(
     region_slug: str,
     country_name: str,
 ) -> str | None:
-    """Download the Wikipedia thumbnail for a region and register it in dim_region_photo.
+    """Download a representative photo for a region (Wikidata/Wikipedia/Commons) and register in dim_region_photo.
 
     Returns the relative static path (e.g. 'images/regions/quebec/abc123.jpg') or None.
     """
-    import json
-    import urllib.parse
-    import urllib.request
     import uuid as _uuid
+    from .city_photos import generate_thumbnail
+    from .photo_search import download_validated_image, region_image
 
     # Skip if a primary photo already exists
     existing = conn.execute(
@@ -1899,50 +1858,26 @@ def fetch_and_save_region_photo(
         if row:
             return f"images/regions/{region_slug}/{row['filename']}"
 
+    image = region_image(region_name, country_name or "")
+    if not image:
+        return None
+    downloaded = download_validated_image(image)
+    if not downloaded:
+        return None
+    raw, ext = downloaded
+
     region_dir = REGION_PHOTO_DIR / region_slug
     region_dir.mkdir(parents=True, exist_ok=True)
-
-    # Try Wikipedia REST summary for a ready-made thumbnail
-    thumb_url = None
-    source_url = ""
-    attribution = ""
-    for search_name in [f"{region_name}", f"{region_name}, {country_name}"]:
-        encoded = urllib.parse.quote(search_name.replace(" ", "_"), safe="()")
-        wiki_url = f"https://en.wikipedia.org/api/rest_v1/page/summary/{encoded}"
-        try:
-            req = urllib.request.Request(wiki_url, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                summary = json.load(resp)
-            img_info = summary.get("originalimage") or summary.get("thumbnail")
-            if img_info and img_info.get("source"):
-                thumb_url = img_info["source"]
-                source_url = (
-                    summary.get("content_urls", {}).get("desktop", {}).get("page", "")
-                )
-                attribution = summary.get("description") or search_name
-                break
-        except Exception:
-            continue
-
-    if not thumb_url:
-        return None
-
-    raw = _download_bytes(thumb_url)
-    if not raw or len(raw) < 5000:
-        return None
-
-    # Determine extension
-    ext = Path(urllib.parse.urlsplit(thumb_url).path).suffix.lower()
-    if ext not in {".jpg", ".jpeg", ".png", ".webp"}:
-        ext = ".jpg"
     filename = f"{_uuid.uuid4().hex[:12]}{ext}"
-    (region_dir / filename).write_bytes(raw)
+    dest = region_dir / filename
+    dest.write_bytes(raw)
+    generate_thumbnail(dest)
 
     conn.execute(
         """
         INSERT INTO dim_region_photo (region_id, filename, caption, source_url, attribution, is_primary)
         VALUES (?, ?, ?, ?, ?, TRUE)
         """,
-        (region_id, filename, region_name, source_url, attribution),
+        (region_id, filename, region_name, image.get("source_page", ""), image.get("title") or region_name),
     )
     return f"images/regions/{region_slug}/{filename}"

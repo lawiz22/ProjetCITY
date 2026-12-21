@@ -6027,6 +6027,40 @@ def ai_lab_country_import() -> Response:
     except Exception as exc:
         messages.append(f"⚠️ Drapeau: {exc}")
 
+    # Auto-import primary country photo if none exists yet
+    try:
+        existing_photo = conn.execute(
+            "SELECT 1 FROM dim_country_photo WHERE country_id = ? LIMIT 1",
+            (country_id,),
+        ).fetchone()
+        if existing_photo:
+            messages.append("Photos existantes conservées.")
+        else:
+            from .services.city_photos import save_country_photo_to_library
+            from .services.photo_search import country_image, download_validated_image
+
+            img = country_image(stats["country_name"])
+            downloaded = download_validated_image(img) if img else None
+            if img and downloaded:
+                content, ext = downloaded
+                saved = save_country_photo_to_library(
+                    conn, country_id, stats["country_slug"],
+                    content, f"auto-photo{ext}",
+                    source_url=img.get("source_page", ""),
+                    attribution=img.get("title", "Wikipedia/Wikimedia"),
+                    caption=stats["country_name"],
+                    set_primary=True,
+                    image_url=img.get("url", ""),
+                )
+                if saved.get("success"):
+                    messages.append(f"Photo importée: {saved['filename']}")
+                else:
+                    messages.append("⚠️ Import photo impossible.")
+            else:
+                messages.append("⚠️ Aucune photo fiable trouvée.")
+    except Exception as exc:
+        messages.append(f"⚠️ Photo: {exc}")
+
     log_action("import", "country", stats["country_slug"],
                f"AI Lab import pays: {stats['country_name']}",
                {"steps": messages})
@@ -6959,13 +6993,51 @@ def event_import() -> Response:
     conn = get_db()
     event_id = import_event(conn, data)
     log_action("import", "event", data["event_slug"], f"Événement importé: {data['event_name']} ({data.get('event_year', '')})")
+    photo_status = _auto_import_event_photo(conn, event_id, data)
     return jsonify({
         "success": True,
         "event_name": data["event_name"],
         "event_slug": data["event_slug"],
         "event_id": event_id,
+        "photo_status": photo_status,
         "redirect": url_for("web.event_detail", event_slug=data["event_slug"]),
     })
+
+
+def _auto_import_event_photo(conn, event_id: int, data: dict) -> str:
+    """Auto-import a representative photo for an event from Wikidata/Wikipedia/Commons."""
+    from .services.event_service import save_event_photo
+    from .services.photo_search import download_validated_image, event_image
+
+    try:
+        if conn.execute("SELECT 1 FROM dim_event_photo WHERE event_id=? LIMIT 1", (event_id,)).fetchone():
+            return "existing"
+        locs = data.get("locations") or []
+        primary_loc = next((l for l in locs if l.get("role") == "primary"), locs[0] if locs else {})
+        image = event_image(
+            data["event_name"],
+            year=data.get("event_year"),
+            city=primary_loc.get("city_name") or "",
+            region=primary_loc.get("region") or "",
+            country=primary_loc.get("country") or "",
+        )
+        if not image:
+            return "unmatched"
+        downloaded = download_validated_image(image)
+        if not downloaded:
+            return "failed"
+        content, ext = downloaded
+        saved = save_event_photo(
+            conn, event_id, data["event_slug"], content, f"auto-photo{ext}",
+            source_url=image.get("source_page", ""),
+            attribution=image.get("title", "Wikipedia/Wikimedia"),
+            caption=data["event_name"], set_primary=True, image_url=image.get("url", ""),
+        )
+        return "imported" if saved.get("success") else "failed"
+    except Exception:
+        conn.rollback()
+        current_app.logger.exception("Photo import failed for event %s", event_id)
+        return "failed"
 
 
 @web.route("/events/<event_slug>/delete", methods=["POST"])
@@ -7593,41 +7665,67 @@ def person_import() -> Response:
     person_id = import_person(conn, data)
     log_action("import", "person", data["person_slug"], f"Personnage importé: {data['person_name']} ({data.get('birth_year', '')})")
 
-    # Auto-search portrait photo from Wikipedia
-    _auto_import_person_photo(conn, person_id, data["person_slug"], data["person_name"])
+    # Auto-search portrait photo from Wikidata/Wikipedia/Commons
+    photo_status = _auto_import_person_photo(
+        conn, person_id, data["person_slug"], data["person_name"],
+        person_category=data.get("person_category") or "",
+        birth_year=data.get("birth_year"),
+        birth_country=data.get("birth_country") or "",
+    )
 
     return jsonify({
         "success": True,
         "person_name": data["person_name"],
         "person_slug": data["person_slug"],
         "person_id": person_id,
+        "photo_status": photo_status,
         "redirect": url_for("web.person_detail", person_slug=data["person_slug"]),
     })
 
 
-def _auto_import_person_photo(conn, person_id: int, person_slug: str, person_name: str) -> None:
-    """Try to auto-import a portrait photo from Wikipedia/Commons."""
-    try:
-        from .services.city_photos import search_annotation_images, download_web_image
-        from .services.person_service import save_person_photo
+def _auto_import_person_photo(
+    conn,
+    person_id: int,
+    person_slug: str,
+    person_name: str,
+    *,
+    person_category: str = "",
+    birth_year: int | None = None,
+    birth_country: str = "",
+) -> str:
+    """Try to auto-import a portrait photo from Wikidata/Wikipedia/Commons."""
+    from .services.person_service import save_person_photo
+    from .services.photo_search import download_validated_image, person_image
 
-        images = search_annotation_images(person_name, "", None, None)
-        if images:
-            img = images[0]
-            result = download_web_image(img.get("url", ""))
-            if result:
-                file_bytes, ext = result
-                save_person_photo(
-                    conn, person_id, person_slug,
-                    file_bytes, f"auto-portrait{ext}",
-                    source_url=img.get("source_page", ""),
-                    attribution=img.get("title", "Wikipedia/Wikimedia"),
-                    caption=f"Portrait de {person_name}",
-                    set_primary=True,
-                    image_url=img.get("url", ""),
-                )
+    try:
+        if conn.execute("SELECT 1 FROM dim_person_photo WHERE person_id=? LIMIT 1", (person_id,)).fetchone():
+            return "existing"
+        image = person_image(
+            person_name,
+            category=person_category,
+            birth_year=birth_year,
+            country=birth_country,
+        )
+        if not image:
+            return "unmatched"
+        downloaded = download_validated_image(image)
+        if not downloaded:
+            return "failed"
+        file_bytes, ext = downloaded
+        saved = save_person_photo(
+            conn, person_id, person_slug,
+            file_bytes, f"auto-portrait{ext}",
+            source_url=image.get("source_page", ""),
+            attribution=image.get("title", "Wikipedia/Wikimedia"),
+            caption=f"Portrait de {person_name}",
+            set_primary=True,
+            image_url=image.get("url", ""),
+        )
+        return "imported" if saved.get("success") else "failed"
     except Exception:
-        pass  # Non-critical: don't fail import if photo search fails
+        conn.rollback()
+        current_app.logger.exception("Photo import failed for person %s", person_id)
+        return "failed"
 
 
 @web.route("/persons/<person_slug>/delete", methods=["POST"])
@@ -9380,13 +9478,10 @@ def monument_import() -> Response:
 
 
 def _auto_import_monument_photo(conn, monument_id: int, data: dict, city: str) -> str:
-    from io import BytesIO
-    from PIL import Image
     from requests import RequestException
     from .db import DatabaseError
-    from .services.city_photos import download_web_image
     from .services.monument_service import save_monument_photo
-    from .services.photo_search import monument_image
+    from .services.photo_search import download_validated_image, monument_image
 
     def has_photo():
         return conn.execute("SELECT 1 FROM dim_monument_photo WHERE monument_id=? LIMIT 1",
@@ -9398,32 +9493,19 @@ def _auto_import_monument_photo(conn, monument_id: int, data: dict, city: str) -
         image = monument_image(data["monument_name"], city, data["latitude"], data["longitude"])
         if not image:
             return "unmatched"
-        for url in dict.fromkeys((image["thumb"], image["url"])):
-            if not url:
-                continue
-            result = download_web_image(url)
-            if not result:
-                continue
-            content, _ = result
-            try:
-                with Image.open(BytesIO(content), formats=["JPEG", "WEBP"]) as decoded:
-                    if min(decoded.size) < 200:
-                        continue
-                    ext = ".jpg" if decoded.format == "JPEG" else ".webp"
-                    decoded.load()
-            except (OSError, ValueError, Image.DecompressionBombError):
-                current_app.logger.warning("Invalid monument image for %s", monument_id)
-                continue
-            conn.execute("SELECT monument_id FROM dim_monument WHERE monument_id=? FOR UPDATE", (monument_id,))
-            if has_photo():
-                return "existing"
-            saved = save_monument_photo(
-                conn, monument_id, data["monument_slug"], content, f"auto-photo{ext}",
-                source_url=image["source_page"], attribution=image["title"],
-                caption=data["monument_name"], set_primary=True, image_url=image["url"],
-            )
-            return "imported" if saved["success"] else "failed"
-        return "failed"
+        downloaded = download_validated_image(image)
+        if not downloaded:
+            return "failed"
+        content, ext = downloaded
+        conn.execute("SELECT monument_id FROM dim_monument WHERE monument_id=? FOR UPDATE", (monument_id,))
+        if has_photo():
+            return "existing"
+        saved = save_monument_photo(
+            conn, monument_id, data["monument_slug"], content, f"auto-photo{ext}",
+            source_url=image["source_page"], attribution=image["title"],
+            caption=data["monument_name"], set_primary=True, image_url=image["url"],
+        )
+        return "imported" if saved["success"] else "failed"
     except (DatabaseError, RequestException, OSError, ValueError, KeyError, TypeError):
         conn.rollback()
         current_app.logger.exception("Photo import failed for monument %s", monument_id)
@@ -9807,8 +9889,8 @@ def legend_import() -> Response:
             )
             conn.commit()
 
-    # Auto-search photo from Wikipedia
-    _auto_import_legend_photo(
+    # Auto-search photo from Wikidata/Wikipedia/Commons
+    photo_status = _auto_import_legend_photo(
         conn, legend_id, data["legend_slug"], data["legend_name"],
         legend_category=data.get("legend_category"),
         summary=data.get("summary"),
@@ -9821,6 +9903,7 @@ def legend_import() -> Response:
         "legend_name": data["legend_name"],
         "legend_slug": data["legend_slug"],
         "legend_id": legend_id,
+        "photo_status": photo_status,
         "redirect": url_for("web.legend_detail", legend_slug=data["legend_slug"]),
     })
 
@@ -9829,35 +9912,41 @@ def _auto_import_legend_photo(
     conn, legend_id: int, legend_slug: str, legend_name: str,
     legend_category: str | None = None, summary: str | None = None,
     country: str | None = None, year_reported: int | None = None,
-) -> None:
-    """Try to auto-import a photo from Wikipedia/Commons."""
-    try:
-        from .services.city_photos import search_legend_images, download_web_image
-        from .services.legend_service import save_legend_photo
+) -> str:
+    """Try to auto-import a photo from Wikidata/Wikipedia/Commons."""
+    from .services.legend_service import save_legend_photo
+    from .services.photo_search import download_validated_image, legend_image
 
-        images = search_legend_images(
-            legend_name=legend_name,
-            legend_category=legend_category,
-            summary=summary,
-            country=country,
-            year_reported=year_reported,
+    try:
+        if conn.execute("SELECT 1 FROM dim_legend_photo WHERE legend_id=? LIMIT 1", (legend_id,)).fetchone():
+            return "existing"
+        image = legend_image(
+            legend_name,
+            category=legend_category or "",
+            summary=summary or "",
+            country=country or "",
+            year=year_reported,
         )
-        if images:
-            img = images[0]
-            result = download_web_image(img.get("url", ""))
-            if result:
-                file_bytes, ext = result
-                save_legend_photo(
-                    conn, legend_id, legend_slug,
-                    file_bytes, f"auto-photo{ext}",
-                    source_url=img.get("source_page", ""),
-                    attribution=img.get("title", "Wikipedia/Wikimedia"),
-                    caption=f"Photo de {legend_name}",
-                    set_primary=True,
-                    image_url=img.get("url", ""),
-                )
+        if not image:
+            return "unmatched"
+        downloaded = download_validated_image(image)
+        if not downloaded:
+            return "failed"
+        file_bytes, ext = downloaded
+        saved = save_legend_photo(
+            conn, legend_id, legend_slug,
+            file_bytes, f"auto-photo{ext}",
+            source_url=image.get("source_page", ""),
+            attribution=image.get("title", "Wikipedia/Wikimedia"),
+            caption=f"Photo de {legend_name}",
+            set_primary=True,
+            image_url=image.get("url", ""),
+        )
+        return "imported" if saved.get("success") else "failed"
     except Exception:
-        pass
+        conn.rollback()
+        current_app.logger.exception("Photo import failed for legend %s", legend_id)
+        return "failed"
 
 
 @web.route("/legends/geocode-missing", methods=["POST"])

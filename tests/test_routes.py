@@ -432,7 +432,7 @@ class TestCityDirectory:
 
 
 class TestPhotoSearch:
-    def test_monument_rejects_unrelated_or_ambiguous_images(self, monkeypatch):
+    def test_monument_matching_and_filtering(self, monkeypatch):
         from app.services import photo_search
 
         page = dict(title="Blessed Trinity Roman Catholic Church Buildings",
@@ -442,14 +442,59 @@ class TestPhotoSearch:
         monkeypatch.setattr(photo_search, "_get", lambda *a, **kw: {"query": {"pages": pages}})
         find = photo_search.monument_image
         assert find("Blessed Trinity Church", "Buffalo", 42.9325, -78.834)
+        # Parenthetical alternate name should still match cleanly
+        assert find("Blessed Trinity Church (Historic Parish)", "Buffalo", 42.9325, -78.834)
+        # Distant coordinates (>1.5 km) are rejected
         assert not find("Blessed Trinity Church", "Buffalo", 42.95, -78.834)
+        # Wrong city is rejected
         assert not find("Blessed Trinity Church", "Chicago", None, None)
+        # No city and no coordinates is rejected
         assert not find("Blessed Trinity Church", "", None, None)
+        # Multiple matching pages pick the highest-scoring match instead of returning None
         pages["2"] = dict(page, title="Blessed Trinity Church")
-        assert not find("Blessed Trinity Church", "Buffalo", None, None)
+        assert find("Blessed Trinity Church", "Buffalo", None, None)
         del pages["2"]
-        page["original"]["source"] = "https://upload.wikimedia.org/wikipedia/commons/a/ab/Soldiers.jpg"
+        # Non-photo boilerplate files (maps/logos/flags/SVGs) are rejected
+        page["original"]["source"] = "https://upload.wikimedia.org/wikipedia/commons/a/ab/Buffalo_Map.jpg"
         assert not find("Blessed Trinity Church", "Buffalo", None, None)
+
+    def test_monument_and_entities_resolve_via_wikidata_p18(self, monkeypatch):
+        from app.services import photo_search
+
+        def fake_get(url, **params):
+            if "wikidata.org" in url and params.get("action") == "wbsearchentities":
+                return {"search": [{"id": "Q5263510", "label": params["search"]}]}
+            if "wikidata.org" in url and params.get("action") == "wbgetentities":
+                return {"entities": {"Q5263510": {
+                    "labels": {"en": {"value": "Des Moines City Hall"}},
+                    "descriptions": {"en": {"value": "city hall in Des Moines, Iowa"}},
+                    "claims": {
+                        "P18": [{"mainsnak": {"datavalue": {"value": "Des Moines City Hall.jpg"}}}],
+                        "P625": [{"mainsnak": {"datavalue": {"value": {"latitude": 41.5891, "longitude": -93.6161}}}}],
+                    },
+                }}}
+            if "commons.wikimedia.org" in url and params.get("prop") == "imageinfo":
+                return {"query": {"pages": {"1": {
+                    "title": "File:Des Moines City Hall.jpg",
+                    "imageinfo": [{
+                        "url": "https://upload.wikimedia.org/wikipedia/commons/e/e0/Des_Moines_City_Hall.jpg",
+                        "thumburl": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e0/Des_Moines_City_Hall.jpg/1280px-Des_Moines_City_Hall.jpg",
+                        "width": 2848,
+                        "height": 1846,
+                        "descriptionurl": "https://commons.wikimedia.org/wiki/File:Des_Moines_City_Hall.jpg",
+                    }],
+                }}}}
+            return {}
+
+        monkeypatch.setattr(photo_search, "_get", fake_get)
+        res = photo_search.monument_image("Des Moines City Hall (Municipal Building)", "Des Moines", 41.5882, -93.6152)
+        assert res and res["title"] == "Des_Moines_City_Hall.jpg"
+        assert photo_search.country_image("Canada")["title"] == "Des_Moines_City_Hall.jpg"
+        assert photo_search.region_image("Iowa", "États-Unis")["title"] == "Des_Moines_City_Hall.jpg"
+        assert photo_search.city_image("Des Moines", "Iowa", "États-Unis")["title"] == "Des_Moines_City_Hall.jpg"
+        assert photo_search.event_image("Expo 67", year=1967, city="Montréal")["title"] == "Des_Moines_City_Hall.jpg"
+        assert photo_search.person_image("René Lévesque", country="Canada")["title"] == "Des_Moines_City_Hall.jpg"
+        assert photo_search.legend_image("La légende de la Chasse-galerie", country="Canada")["title"] == "Des_Moines_City_Hall.jpg"
 
     def test_monument_import_preserves_photo_and_skips_generic(self, client, db_conn, monkeypatch, tmp_path):
         from io import BytesIO

@@ -2151,6 +2151,17 @@
                     importResult.className = 'opt-test-result opt-test-success';
                     importResult.innerHTML = '✅ <strong>' + data.event_name + '</strong> importé!<br>' +
                         '<a href="' + data.redirect + '" style="color:inherit;font-weight:700;">→ Voir l\'événement</a>';
+                    if (data.photo_status) {
+                        const photoMessages = {
+                            imported: cityTr("Photo importée automatiquement."),
+                            existing: cityTr("Photos existantes conservées."),
+                            unmatched: cityTr("Aucune photo suffisamment fiable. Fiche créée sans photo."),
+                            failed: cityTr("Import photo impossible. La fiche est enregistrée.")
+                        };
+                        if (photoMessages[data.photo_status]) {
+                            importResult.append(document.createElement('br'), photoMessages[data.photo_status]);
+                        }
+                    }
                 } else {
                     importResult.className = 'opt-test-result opt-test-error';
                     importResult.innerHTML = '❌ ' + data.error;
@@ -2293,6 +2304,17 @@
                     importResult.className = 'opt-test-result opt-test-success';
                     importResult.innerHTML = '✅ <strong>' + data.person_name + '</strong> importé!<br>' +
                         '<a href="' + data.redirect + '" style="color:inherit;font-weight:700;">→ Voir le personnage</a>';
+                    if (data.photo_status) {
+                        const photoMessages = {
+                            imported: cityTr("Photo importée automatiquement."),
+                            existing: cityTr("Photos existantes conservées."),
+                            unmatched: cityTr("Aucune photo suffisamment fiable. Fiche créée sans photo."),
+                            failed: cityTr("Import photo impossible. La fiche est enregistrée.")
+                        };
+                        if (photoMessages[data.photo_status]) {
+                            importResult.append(document.createElement('br'), photoMessages[data.photo_status]);
+                        }
+                    }
                 } else {
                     importResult.className = 'opt-test-result opt-test-error';
                     importResult.innerHTML = '❌ ' + data.error;
@@ -3833,6 +3855,17 @@
                     importResult.className = 'opt-test-result opt-test-success';
                     importResult.innerHTML = '✅ <strong>' + data.legend_name + '</strong> importée!<br>' +
                         '<a href="' + data.redirect + '" style="color:inherit;font-weight:700;">→ Voir la légende</a>';
+                    if (data.photo_status) {
+                        const photoMessages = {
+                            imported: cityTr("Photo importée automatiquement."),
+                            existing: cityTr("Photos existantes conservées."),
+                            unmatched: cityTr("Aucune photo suffisamment fiable. Fiche créée sans photo."),
+                            failed: cityTr("Import photo impossible. La fiche est enregistrée.")
+                        };
+                        if (photoMessages[data.photo_status]) {
+                            importResult.append(document.createElement('br'), photoMessages[data.photo_status]);
+                        }
+                    }
                 } else {
                     importResult.className = 'opt-test-result opt-test-error';
                     importResult.innerHTML = '❌ ' + data.error;
