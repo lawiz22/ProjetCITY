@@ -627,6 +627,15 @@ class TestEntityRelations:
         assert items[2]["in_db"] is False
         assert items[2]["ai_monument_query"] == "Opéra de Zurich"
 
+    def test_generic_building_names_do_not_cross_match_different_cities(self):
+        from app.services.relation_service import _match_monument_by_tokens
+
+        quebec_court = [{"monument_id": 10, "monument_name": "Palais de Justice de Québec", "monument_slug": "palais-de-justice-de-quebec", "construction_year": 1871}]
+        assert _match_monument_by_tokens("Palais de justice de Percé (Gaspé)", quebec_court) is None
+        assert _match_monument_by_tokens("Palais de justice de Québec", quebec_court) is not None
+        slovak_theater = [{"monument_id": 11, "monument_name": "Théâtre national slovaque", "monument_slug": "theatre-national-slovaque", "construction_year": 1886}]
+        assert _match_monument_by_tokens("Théâtre national croate à Zagreb", slovak_theater) is None
+
     def test_parse_discovered_monuments_cross_checks_db_and_excludes_linked(self):
         from app.services.relation_service import parse_discovered_monuments
 

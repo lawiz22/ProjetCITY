@@ -536,6 +536,20 @@ def _semantic_tokens(text: str, *, include_parens: bool = True) -> set[str]:
     return out
 
 
+_GENERIC_BUILDING_TOKENS = {
+    "house", "building", "palace", "justice", "courthouse", "court", "hall", "city",
+    "hotel", "ville", "church", "cathedral", "basilica", "chapel", "temple",
+    "theater", "opera", "museum", "library", "station", "gare", "bridge", "tower",
+    "castle", "capitol", "state", "national", "nationale", "royal", "royale",
+    "central", "centrale", "grand", "grande", "old", "new", "vieux", "vieil",
+    "nouveau", "nouvelle", "saint", "sainte", "st", "ste", "monument", "memorial",
+    "pavillon", "pavilion", "hopital", "hospital", "university", "college", "campus",
+    "parc", "park", "square", "place", "bank", "banque", "exchange", "office",
+    "center", "centre", "county", "comte", "municipal", "municipale", "public",
+    "publique", "federal", "federale",
+}
+
+
 def _match_monument_by_tokens(
     head_text: str,
     monuments: list[dict[str, Any]],
@@ -557,6 +571,9 @@ def _match_monument_by_tokens(
             continue
         common = head_tokens & mon_tokens
         if len(common) < 2:
+            continue
+        # Must share at least one distinctive proper/location token (not just "palais"+"justice" or "hotel"+"ville")
+        if not (common - _GENERIC_BUILDING_TOKENS):
             continue
         mon_recall = len(common) / len(mon_tokens)
         short_precision = len(short_tokens & mon_tokens) / max(len(short_tokens), 1)
