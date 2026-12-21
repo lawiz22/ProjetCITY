@@ -154,7 +154,7 @@
     </div>
     <div class="options-body">
         {% if related_persons %}
-        <div class="event-locations-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:.75rem;">
+        <div class="event-locations-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:.75rem;">
             {% for p in related_persons %}
             <div class="event-location-item" style="display:flex;align-items:center;gap:.75rem;padding:.6rem .75rem;border-radius:10px;border:1px solid rgba(15,23,42,.08);background:rgba(255,255,255,.75);">
                 {% if p.photo_path %}
@@ -172,7 +172,7 @@
                     </div>
                 </div>
                 {% if current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
-                <button type="button" class="secondary-button rel-delete-btn" data-rel-id="{{ p.relation_id }}" title="Retirer l'association" style="padding:.25rem .45rem;font-size:.8rem;">✕</button>
+                <button type="button" class="rel-delete-btn" data-rel-id="{{ p.relation_id }}" title="Retirer l'association" style="width:26px;height:26px;min-width:26px;flex:0 0 26px;padding:0;border-radius:999px;border:1px solid rgba(15,23,42,.15);background:transparent;color:inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-size:.78rem;line-height:1;">✕</button>
                 {% endif %}
             </div>
             {% endfor %}
@@ -186,18 +186,18 @@
             <input type="hidden" name="source_type" value="person">
             <input type="hidden" name="target_type" value="monument">
             <input type="hidden" name="target_id" value="{{ monument.monument_id }}">
-            <select name="source_id" required style="min-width:220px;flex:1;">
+            <select name="source_id" required style="min-width:220px;flex:1 1 240px;width:auto;">
                 <option value="">— Choisir un personnage à associer —</option>
                 {% for per in all_persons %}
                 <option value="{{ per.person_id }}">{{ per.person_name }}{% if per.birth_year %} ({{ per.birth_year }}{% if per.death_year %}–{{ per.death_year }}{% endif %}){% endif %}</option>
                 {% endfor %}
             </select>
-            <select name="relation_type">
+            <select name="relation_type" style="width:auto;flex:0 0 auto;">
                 {% for rkey, rmeta in person_monument_relations.items() %}
                 <option value="{{ rkey }}">{{ rmeta[0] }} {{ rmeta[1] }}</option>
                 {% endfor %}
             </select>
-            <button type="submit" class="secondary-button">➕ Associer</button>
+            <button type="submit" class="secondary-button inline-button" style="width:auto;flex:0 0 auto;padding:.45rem .9rem;">➕ Associer</button>
         </form>
         <script>
         (function() {

@@ -555,6 +555,29 @@ class TestEntityRelations:
         assert 'target="_blank"' in rendered
         assert "Equitable Life Building ↗</a>" in rendered
 
+    def test_parse_achievements_items_splits_inline_bullets_and_extracts_ai_queries(self):
+        from app.services.relation_service import parse_achievements_items
+
+        text = (
+            "- Equitable Life Building, New York (1870) : premier immeuble (détruit en 1912). "
+            "- Western Union Telegraph Building, New York (1875) : l'un des premiers gratte-ciel (démoli en 1914). "
+            "- New York World Building (Pulitzer Building), New York (1890) : siège du journal."
+        )
+        items = parse_achievements_items(
+            text,
+            [{"monument_name": "Equitable Life Assurance Building", "monument_slug": "equitable-life-assurance-building"}],
+            [],
+            lambda slug: f"/monuments/{slug}",
+        )
+        assert len(items) == 3
+        assert items[0]["in_db"] is True
+        assert items[0]["ai_monument_query"] == ""
+        assert 'target="_blank"' in str(items[0]["html"])
+        assert items[1]["in_db"] is False
+        assert items[1]["ai_monument_query"] == "Western Union Telegraph Building, New York"
+        assert items[2]["in_db"] is False
+        assert items[2]["ai_monument_query"] == "New York World Building (Pulitzer Building), New York"
+
     def test_monument_import_preserves_photo_and_skips_generic(self, client, db_conn, monkeypatch, tmp_path):
         from io import BytesIO
         from unittest.mock import Mock

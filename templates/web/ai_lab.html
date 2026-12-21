@@ -5303,6 +5303,37 @@
     });
 
     /* =====================================================================
+     * DEEP-LINK — Auto-switch to Monument tab + prefill monument input
+     * Triggered by ?tab=monument&monument=...
+     * ===================================================================== */
+    (function() {
+        var qs = new URLSearchParams(window.location.search);
+        var tab = qs.get('tab');
+        var monName = (qs.get('monument') || '').trim();
+        if (tab !== 'monument') return;
+
+        document.querySelectorAll('.ailab-tab').forEach(function(b) { b.classList.remove('active'); });
+        document.querySelectorAll('.ailab-tab-content').forEach(function(c) { c.classList.remove('active'); });
+        var monBtn  = document.querySelector('.ailab-tab[data-ailab-tab="monument"]');
+        var monPane = document.getElementById('ailab-tab-monument');
+        if (monBtn)  monBtn.classList.add('active');
+        if (monPane) monPane.classList.add('active');
+
+        if (monName) {
+            var inputEl = document.getElementById('ai-monument-input');
+            var promptEl = document.getElementById('ai-monument-prompt');
+            if (inputEl) inputEl.value = monName;
+            if (promptEl && promptEl.value.includes('{CITY_INPUT}')) {
+                promptEl.value = promptEl.value.replace('{CITY_INPUT}', monName);
+            }
+            var stepPanel = document.getElementById('step-monument-panel');
+            if (stepPanel) {
+                setTimeout(function() { stepPanel.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 150);
+            }
+        }
+    })();
+
+    /* =====================================================================
      * DEEP-LINK — Auto-switch to Validation tab + preselect entity/slug
      * Triggered by ?tab=validation&entity=(pays|region|ville)&slug=...
      * ===================================================================== */

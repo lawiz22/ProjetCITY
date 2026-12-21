@@ -95,9 +95,22 @@
             <h2>🏆 Réalisations</h2>
         </div>
         <div class="options-body event-text-body">
+            {% if achievement_items %}
+            <ul style="margin:0;padding-left:1.25rem;display:flex;flex-direction:column;gap:.55rem;">
+                {% for item in achievement_items %}
+                <li style="line-height:1.5;">
+                    <span>{{ item.html }}</span>
+                    {% if not item.in_db and item.ai_monument_query and current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
+                    <a href="{{ url_for('web.ai_lab', tab='monument', monument=item.ai_monument_query) }}" target="_blank" rel="noopener" title="Générer la fiche monument dans AI Lab" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.4rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(37,99,235,.35);background:rgba(37,99,235,.08);color:#1d4ed8;text-decoration:none;white-space:nowrap;vertical-align:baseline;">✨ Générer IA</a>
+                    {% endif %}
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
             {% for para in person.achievements.split('\n\n') %}
-            <p>{{ linkify_monuments(para) }}</p>
+            <p>{{ para }}</p>
             {% endfor %}
+            {% endif %}
         </div>
     </section>
     {% endif %}
@@ -126,7 +139,7 @@
     </div>
     <div class="options-body">
         {% if related_monuments %}
-        <div class="event-locations-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:.75rem;">
+        <div class="event-locations-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:.75rem;">
             {% for m in related_monuments %}
             <div class="event-location-item" style="display:flex;align-items:center;gap:.75rem;padding:.6rem .75rem;border-radius:10px;border:1px solid rgba(15,23,42,.08);background:rgba(255,255,255,.75);">
                 {% if m.photo_path %}
@@ -144,7 +157,7 @@
                     </div>
                 </div>
                 {% if current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
-                <button type="button" class="secondary-button rel-delete-btn" data-rel-id="{{ m.relation_id }}" title="Retirer l'association" style="padding:.25rem .45rem;font-size:.8rem;">✕</button>
+                <button type="button" class="rel-delete-btn" data-rel-id="{{ m.relation_id }}" title="Retirer l'association" style="width:26px;height:26px;min-width:26px;flex:0 0 26px;padding:0;border-radius:999px;border:1px solid rgba(15,23,42,.15);background:transparent;color:inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-size:.78rem;line-height:1;">✕</button>
                 {% endif %}
             </div>
             {% endfor %}
@@ -158,18 +171,18 @@
             <input type="hidden" name="source_type" value="person">
             <input type="hidden" name="source_id" value="{{ person.person_id }}">
             <input type="hidden" name="target_type" value="monument">
-            <select name="target_id" required style="min-width:220px;flex:1;">
+            <select name="target_id" required style="min-width:220px;flex:1 1 240px;width:auto;">
                 <option value="">— Choisir un monument à associer —</option>
                 {% for mon in all_monuments %}
                 <option value="{{ mon.monument_id }}">{{ mon.monument_name }}{% if mon.construction_year %} ({{ mon.construction_year }}){% endif %}</option>
                 {% endfor %}
             </select>
-            <select name="relation_type">
+            <select name="relation_type" style="width:auto;flex:0 0 auto;">
                 {% for rkey, rmeta in person_monument_relations.items() %}
                 <option value="{{ rkey }}">{{ rmeta[0] }} {{ rmeta[1] }}</option>
                 {% endfor %}
             </select>
-            <button type="submit" class="secondary-button">➕ Associer</button>
+            <button type="submit" class="secondary-button inline-button" style="width:auto;flex:0 0 auto;padding:.45rem .9rem;">➕ Associer</button>
         </form>
         <script>
         (function() {

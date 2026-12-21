@@ -7632,7 +7632,7 @@ def person_detail(person_slug: str) -> str:
     from .services.city_photos import count_missing_photos
     from .services.relation_service import (
         get_person_monuments,
-        linkify_monument_mentions,
+        parse_achievements_items,
         PERSON_MONUMENT_RELATIONS,
     )
 
@@ -7644,9 +7644,15 @@ def person_detail(person_slug: str) -> str:
     related_monuments = get_person_monuments(conn, person["person_id"])
     all_monuments = [
         dict(r) for r in conn.execute(
-            "SELECT monument_id, monument_name, construction_year FROM dim_monument ORDER BY monument_name ASC"
+            "SELECT monument_id, monument_name, monument_slug, construction_year FROM dim_monument ORDER BY monument_name ASC"
         ).fetchall()
     ]
+    achievement_items = parse_achievements_items(
+        person.get("achievements") or "",
+        related_monuments,
+        all_monuments,
+        lambda slug: url_for("web.monument_detail", monument_slug=slug),
+    )
     return render_template(
         "web/person_detail.html",
         page_title=person["person_name"],
@@ -7657,9 +7663,7 @@ def person_detail(person_slug: str) -> str:
         related_monuments=related_monuments,
         all_monuments=all_monuments,
         person_monument_relations=PERSON_MONUMENT_RELATIONS,
-        linkify_monuments=lambda text: linkify_monument_mentions(
-            text, related_monuments, lambda slug: url_for("web.monument_detail", monument_slug=slug)
-        ),
+        achievement_items=achievement_items,
     )
 
 

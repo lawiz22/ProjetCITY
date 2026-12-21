@@ -466,3 +466,59 @@ def linkify_monument_mentions(text: str, monuments: list[dict[str, Any]], url_bu
     if last < len(text):
         parts.append(escape(text[last:]))
     return Markup("").join(parts)
+
+
+def _extract_achievement_monument_query(item_text: str) -> str:
+    """Extract a clean monument + city query from an achievement bullet for AI Lab prefill."""
+    head = re.split(r"\s*:\s*", item_text.strip(), maxsplit=1)[0].strip()
+    # Strip parenthetical year/date ranges like (1875), (1903-1907), (1883, agrandie en 1893)
+    head = re.sub(r"\s*\(\s*\d{4}[^)]*\)", "", head).strip()
+    head = head.rstrip(".,;–—- ").strip()
+    return head[:120]
+
+
+def parse_achievements_items(
+    text: str,
+    related_monuments: list[dict[str, Any]],
+    all_monuments: list[dict[str, Any]],
+    url_builder: Any,
+) -> list[dict[str, Any]]:
+    """Split achievements text into bullet items, linkifying DB monuments and preparing AI Lab queries for missing ones."""
+    from markupsafe import escape
+
+    if not text or not text.strip():
+        return []
+
+    raw_items: list[str] = []
+    for block in text.splitlines():
+        block = block.strip()
+        if not block:
+            continue
+        # Split inline bullets like "... (1912). - Western Union..."
+        chunks = re.split(r"(?:^|(?<=[.!?)]\s))[•\-–\*]\s+", block)
+        for chunk in chunks:
+            cleaned = re.sub(r"^(?:[•\-–\*]\s+|\d+\.\s+)", "", chunk).strip()
+            if cleaned:
+                raw_items.append(cleaned)
+
+    # Combine related monuments first, then all DB monuments (deduped by slug)
+    candidate_monuments: list[dict[str, Any]] = []
+    seen_slugs: set[str] = set()
+    for m in list(related_monuments or []) + list(all_monuments or []):
+        slug = m.get("monument_slug")
+        if slug and slug not in seen_slugs:
+            seen_slugs.add(slug)
+            candidate_monuments.append(m)
+
+    items: list[dict[str, Any]] = []
+    for item_text in raw_items:
+        linked = linkify_monument_mentions(item_text, candidate_monuments, url_builder)
+        in_db = "<a href=" in str(linked)
+        ai_query = "" if in_db else _extract_achievement_monument_query(item_text)
+        items.append({
+            "text": item_text,
+            "html": linked if in_db else escape(item_text),
+            "in_db": in_db,
+            "ai_monument_query": ai_query,
+        })
+    return items
