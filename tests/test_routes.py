@@ -578,6 +578,26 @@ class TestEntityRelations:
         assert items[2]["in_db"] is False
         assert items[2]["ai_monument_query"] == "New York World Building (Pulitzer Building), New York"
 
+    def test_parse_achievements_items_matches_bilingual_monument_names(self):
+        from app.services.relation_service import parse_achievements_items
+
+        text = (
+            "- Résidence de Cornelius Vanderbilt II, New York (1883, agrandie en 1893) : grande résidence. "
+            "- Capitole de l'État du Wisconsin, Madison (1906-1917) : édifice gouvernemental."
+        )
+        related = [
+            {"monument_name": "Cornelius Vanderbilt II House", "monument_slug": "cornelius-vanderbilt-ii-house"},
+            {"monument_name": "Wisconsin State Capitol", "monument_slug": "wisconsin-state-capitol"},
+        ]
+        items = parse_achievements_items(text, related, [], lambda slug: f"/monuments/{slug}")
+        assert len(items) == 2
+        assert items[0]["in_db"] is True
+        assert 'href="/monuments/cornelius-vanderbilt-ii-house"' in str(items[0]["html"])
+        assert "Résidence de Cornelius Vanderbilt II ↗</a>" in str(items[0]["html"])
+        assert items[1]["in_db"] is True
+        assert 'href="/monuments/wisconsin-state-capitol"' in str(items[1]["html"])
+        assert "Capitole de l&#39;État du Wisconsin ↗</a>" in str(items[1]["html"])
+
     def test_monument_import_preserves_photo_and_skips_generic(self, client, db_conn, monkeypatch, tmp_path):
         from io import BytesIO
         from unittest.mock import Mock

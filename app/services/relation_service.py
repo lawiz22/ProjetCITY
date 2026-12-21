@@ -477,6 +477,69 @@ def _extract_achievement_monument_query(item_text: str) -> str:
     return head[:120]
 
 
+_ACH_STOPWORDS = {
+    "de", "du", "des", "la", "le", "les", "l", "d", "et", "en", "au", "aux", "un", "une",
+    "the", "of", "and", "in", "on", "at", "for", "a", "an", "to", "by",
+}
+
+_FR_EN_BUILDING_EQUIV = {
+    "residence": "house",
+    "maison": "house",
+    "manoir": "house",
+    "mansion": "house",
+    "capitole": "capitol",
+    "etat": "state",
+    "bourse": "exchange",
+    "immeuble": "building",
+    "edifice": "building",
+    "batiment": "building",
+    "cathedrale": "cathedral",
+    "eglise": "church",
+    "basilique": "basilica",
+    "palais": "palace",
+    "chateau": "castle",
+    "tour": "tower",
+    "pont": "bridge",
+    "gare": "station",
+    "musee": "museum",
+    "mairie": "hall",
+    "bibliotheque": "library",
+    "theatre": "theater",
+    "universite": "university",
+}
+
+
+def _semantic_tokens(text: str) -> set[str]:
+    out: set[str] = set()
+    for w in _norm(_strip_parens(text)).split():
+        if not w or w in _ACH_STOPWORDS or w.isdigit():
+            continue
+        out.add(_FR_EN_BUILDING_EQUIV.get(w, w))
+    return out
+
+
+def _match_monument_by_tokens(head_text: str, monuments: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Fallback bilingual token match between an achievement title and DB monuments."""
+    head_tokens = _semantic_tokens(head_text)
+    if len(head_tokens) < 2:
+        return None
+    best: tuple[float, dict[str, Any]] | None = None
+    for m in monuments:
+        mon_tokens = _semantic_tokens(m.get("monument_name") or "")
+        if len(mon_tokens) < 2:
+            continue
+        common = head_tokens & mon_tokens
+        if len(common) < 2:
+            continue
+        recall = len(common) / len(mon_tokens)
+        precision = len(common) / len(head_tokens)
+        if recall >= 0.75 or (len(common) >= 3 and recall >= 0.6):
+            score = recall + precision + (len(common) * 0.1)
+            if best is None or score > best[0]:
+                best = (score, m)
+    return best[1] if best else None
+
+
 def parse_achievements_items(
     text: str,
     related_monuments: list[dict[str, Any]],
@@ -484,7 +547,7 @@ def parse_achievements_items(
     url_builder: Any,
 ) -> list[dict[str, Any]]:
     """Split achievements text into bullet items, linkifying DB monuments and preparing AI Lab queries for missing ones."""
-    from markupsafe import escape
+    from markupsafe import Markup, escape
 
     if not text or not text.strip():
         return []
@@ -514,6 +577,24 @@ def parse_achievements_items(
     for item_text in raw_items:
         linked = linkify_monument_mentions(item_text, candidate_monuments, url_builder)
         in_db = "<a href=" in str(linked)
+        if not in_db:
+            head_part = re.split(r"\s*:\s*", item_text, maxsplit=1)[0]
+            # Prefer related monuments first, then all DB monuments
+            matched_mon = (
+                _match_monument_by_tokens(head_part, related_monuments or [])
+                or _match_monument_by_tokens(head_part, candidate_monuments)
+            )
+            if matched_mon and matched_mon.get("monument_slug"):
+                in_db = True
+                # Linkify the title portion before the first comma, paren-date, or colon
+                title_match = re.match(r"^([^,:]+?)(?=\s*(?:,|\(\s*\d{4}|:|$))", item_text)
+                link_label = title_match.group(1).strip() if title_match else head_part.strip()
+                rest = item_text[len(link_label):]
+                href = url_builder(matched_mon["monument_slug"])
+                linked = Markup(
+                    '<a href="{href}" target="_blank" rel="noopener" style="text-decoration:underline;font-weight:600;">{label} ↗</a>{rest}'
+                ).format(href=href, label=link_label, rest=rest)
+
         ai_query = "" if in_db else _extract_achievement_monument_query(item_text)
         items.append({
             "text": item_text,
