@@ -11029,11 +11029,12 @@ def person_discover_monuments(person_slug: str) -> Response:
         )
 
     prompt = (
-        f"Liste entre 6 et 10 autres monuments, bâtiments, ponts ou œuvres architecturales réels et vérifiables "
+        f"Liste entre 6 et 10 autres monuments, bâtiments, palais de justice, ponts ou œuvres architecturales réels, individuels et vérifiables "
         f"conçus, construits, sculptés ou auxquels a contribué {person['person_name']}{years_hint}.\n"
+        f"INTERDIT de donner des groupes génériques (ex. JAMAIS « Plusieurs palais de justice » ou « Divers bâtiments ») : chaque ligne doit être UN monument précis et nommé.\n"
         f"{exclude_block}\n"
         f"Format STRICT : UNE ligne par monument, sans titre, sans numérotation, sans commentaire :\n"
-        f"Nom du monument | Ville, Pays | Année | Rôle (Architecte/Ingénieur/Sculpteur/etc.) | Courte description en français (1 phrase courte)\n"
+        f"Nom exact du monument | Ville, Pays | Année | Rôle (Architecte/Ingénieur/Sculpteur/etc.) | Courte description en français (1 phrase courte)\n"
         f"Si tu n'en connais aucun autre réel, réponds simplement : AUCUN"
     )
 

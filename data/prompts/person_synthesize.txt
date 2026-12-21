@@ -11,7 +11,7 @@ Instructions :
 2. Garde les informations factuellement correctes des deux versions.
 3. Si une version contient une erreur (mauvaise date, lieu inexact, attribution incorrecte), conserve la version correcte.
 4. Si les deux versions contiennent des informations différentes mais cohérentes, combine-les en une seule formulation claire.
-5. Élimine les redondances et les formulations imprécises.
+5. Élimine les redondances et les formulations imprécises. Dans RÉALISATIONS, présente UNE ligne par œuvre/monument individuel (`- Nom précis, Ville (Année) : courte description.`) et remplace toute formule collective (ex. « de nombreux palais de justice ») par la liste individuelle des bâtiments nommés.
 6. Respecte STRICTEMENT le même format : PERSON_NAME, BIRTH_DATE, DEATH_DATE, BIRTH_YEAR, DEATH_YEAR, BIRTH_CITY, BIRTH_COUNTRY, DEATH_CITY, DEATH_COUNTRY, PERSON_LEVEL, PERSON_CATEGORY, suivi des sections === RÉSUMÉ ===, === BIOGRAPHIE ===, === RÉALISATIONS ===, === IMPACT ===, === LIEUX ===.
 7. La version finale doit être la plus complète, précise et cohérente possible.
 

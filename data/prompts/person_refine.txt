@@ -11,6 +11,8 @@ Règles de format :
 1. Conserve toutes les informations déjà présentes et CORRECTES. Corrige celles qui sont fausses.
 2. Ajoute des détails précis manquants UNIQUEMENT s'ils sont documentés et concernent CE personnage : dates exactes, lieux précis, contexte historique.
 3. Enrichis les sections BIOGRAPHIE, RÉALISATIONS et IMPACT avec des informations factuelles vérifiables. NE PAS attribuer les réalisations d'un homonyme.
+   - Dans RÉALISATIONS, utilise UNIQUEMENT une liste à puces (`- Nom précis de l'œuvre ou du monument, Ville (Année) : courte description.`), UNE seule œuvre par ligne.
+   - Éclate toute phrase vague ou groupée (ex. remplace « de nombreux palais de justice, notamment Wood County, Holmes County et Wyandot County » par une ligne individuelle pour CHAQUE monument nommé avec sa ville et son année). Commence directement par le nom du monument, sans « Conception de » ni « Construction du ».
 4. Vérifie et complète les LIEUX — uniquement les villes RÉELLEMENT liées à CE personnage.
 5. Respecte STRICTEMENT le même format exact : PERSON_NAME, BIRTH_DATE, DEATH_DATE, BIRTH_YEAR, DEATH_YEAR, BIRTH_CITY, BIRTH_COUNTRY, DEATH_CITY, DEATH_COUNTRY, PERSON_LEVEL, PERSON_CATEGORY, suivi des sections === RÉSUMÉ ===, === BIOGRAPHIE ===, === RÉALISATIONS ===, === IMPACT ===, === LIEUX ===.
 6. Ne raccourcis aucune section existante sauf pour corriger des erreurs ou retirer du contenu mélangé avec d'autres personnages.
