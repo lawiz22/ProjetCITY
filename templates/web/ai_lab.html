@@ -1038,14 +1038,15 @@
     <section class="panel">
         <h3 class="panel-title">🧑 Choisir un personnage</h3>
         <div class="options-body ai-lab-body" style="padding:.75rem 1rem;">
-            <div class="ai-lab-field" style="max-width:520px;">
-                <label class="opt-label" for="refine-person-select">Personnage</label>
-                <select id="refine-person-select" class="opt-input">
-                    <option value="">— Choisir un personnage —</option>
-                    {% for p in persons_for_refine %}
-                    <option value="{{ p.person_slug }}">{{ p.birth_year or '?' }} — {{ p.person_name }}</option>
-                    {% endfor %}
-                </select>
+            <div class="ai-lab-field" style="max-width:520px;position:relative;">
+                <label class="opt-label" for="refine-person-search">Personnage ({{ persons_for_refine|length }})</label>
+                <div style="display:flex;gap:.35rem;align-items:center;">
+                    <input type="text" id="refine-person-search" class="opt-input" placeholder="Tapez un nom ou une année (ex: Yost, Post, Lévesque)…" autocomplete="off" spellcheck="false" style="flex:1;">
+                    <button type="button" id="refine-person-clear" title="Effacer" style="display:none;width:30px;height:30px;min-width:30px;flex:0 0 30px;padding:0;border-radius:8px;border:1px solid rgba(15,23,42,.15);background:transparent;color:inherit;cursor:pointer;font-size:.85rem;">✕</button>
+                </div>
+                <input type="hidden" id="refine-person-select" value="">
+                <div id="refine-person-suggestions" style="display:none;position:absolute;left:0;right:0;top:100%;z-index:60;margin-top:4px;max-height:280px;overflow-y:auto;background:#fff;border:1px solid rgba(15,23,42,.16);border-radius:10px;box-shadow:0 10px 24px rgba(15,23,42,.12);"></div>
+                <script id="refine-person-data" type="application/json">[{% for p in persons_for_refine %}{"slug":{{ p.person_slug|tojson }},"name":{{ p.person_name|tojson }},"year":{{ (p.birth_year or '')|string|tojson }}}{% if not loop.last %},{% endif %}{% endfor %}]</script>
             </div>
             <div id="refine-person-loading" style="display:none;margin-top:.5rem;font-size:.85rem;color:var(--muted);">⏳ Chargement…</div>
         </div>
@@ -3309,6 +3310,105 @@
      * RAFFINEMENT TAB — Personnage
      * ===================================================================== */
     var refinePersonSelect      = document.getElementById('refine-person-select');
+    var refinePersonSearch      = document.getElementById('refine-person-search');
+    var refinePersonClear       = document.getElementById('refine-person-clear');
+    var refinePersonSuggestions = document.getElementById('refine-person-suggestions');
+    var refinePersonDataEl      = document.getElementById('refine-person-data');
+    (function() {
+        if (!refinePersonSearch || !refinePersonSuggestions || !refinePersonDataEl) return;
+        var people = [];
+        try { people = JSON.parse(refinePersonDataEl.textContent || '[]'); } catch (e) {}
+        function normStr(s) {
+            return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+        }
+        people.forEach(function(p) {
+            p._hay = normStr((p.name || '') + ' ' + (p.year || ''));
+        });
+        var activeIdx = -1;
+        var currentMatches = [];
+
+        function selectPerson(p) {
+            refinePersonSearch.value = p.name + (p.year ? ' (' + p.year + ')' : '');
+            refinePersonSelect.value = p.slug;
+            refinePersonSuggestions.style.display = 'none';
+            if (refinePersonClear) refinePersonClear.style.display = '';
+            refinePersonSelect.dispatchEvent(new Event('change'));
+        }
+
+        function renderMatches(query) {
+            var q = normStr(query).trim();
+            if (!q) {
+                currentMatches = people.slice(0, 15);
+            } else {
+                var words = q.split(/\s+/).filter(Boolean);
+                currentMatches = people.filter(function(p) {
+                    return words.every(function(w) { return p._hay.indexOf(w) !== -1; });
+                }).slice(0, 15);
+            }
+            activeIdx = -1;
+            if (!currentMatches.length) {
+                refinePersonSuggestions.innerHTML = '<div style="padding:.55rem .8rem;font-size:.86rem;opacity:.65;">Aucun personnage trouvé.</div>';
+                refinePersonSuggestions.style.display = '';
+                return;
+            }
+            refinePersonSuggestions.innerHTML = '';
+            currentMatches.forEach(function(p, idx) {
+                var row = document.createElement('div');
+                row.style.cssText = 'padding:.48rem .8rem;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:.5rem;border-bottom:1px solid rgba(15,23,42,.06);font-size:.9rem;';
+                row.innerHTML = '<span style="font-weight:600;">' + String(p.name).replace(/</g, '&lt;') + '</span>'
+                    + '<span style="opacity:.65;font-size:.82rem;">' + (p.year || '?') + '</span>';
+                row.addEventListener('mouseenter', function() { highlight(idx); });
+                row.addEventListener('mousedown', function(e) { e.preventDefault(); selectPerson(p); });
+                refinePersonSuggestions.appendChild(row);
+            });
+            refinePersonSuggestions.style.display = '';
+        }
+
+        function highlight(idx) {
+            activeIdx = idx;
+            Array.prototype.forEach.call(refinePersonSuggestions.children, function(el, i) {
+                el.style.background = (i === idx) ? 'rgba(37,99,235,.09)' : '';
+            });
+        }
+
+        refinePersonSearch.addEventListener('input', function() {
+            if (refinePersonClear) refinePersonClear.style.display = refinePersonSearch.value ? '' : 'none';
+            renderMatches(refinePersonSearch.value);
+        });
+        refinePersonSearch.addEventListener('focus', function() {
+            renderMatches(refinePersonSearch.value);
+        });
+        refinePersonSearch.addEventListener('keydown', function(e) {
+            if (refinePersonSuggestions.style.display === 'none') return;
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                highlight(Math.min(activeIdx + 1, currentMatches.length - 1));
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                highlight(Math.max(activeIdx - 1, 0));
+            } else if (e.key === 'Enter' && currentMatches.length) {
+                e.preventDefault();
+                selectPerson(currentMatches[activeIdx >= 0 ? activeIdx : 0]);
+            } else if (e.key === 'Escape') {
+                refinePersonSuggestions.style.display = 'none';
+            }
+        });
+        document.addEventListener('click', function(e) {
+            if (!refinePersonSearch.contains(e.target) && !refinePersonSuggestions.contains(e.target)) {
+                refinePersonSuggestions.style.display = 'none';
+            }
+        });
+        if (refinePersonClear) {
+            refinePersonClear.addEventListener('click', function() {
+                refinePersonSearch.value = '';
+                refinePersonSelect.value = '';
+                refinePersonClear.style.display = 'none';
+                refinePersonSuggestions.style.display = 'none';
+                refinePersonSelect.dispatchEvent(new Event('change'));
+                refinePersonSearch.focus();
+            });
+        }
+    })();
     var refinePersonLoading     = document.getElementById('refine-person-loading');
     var refinePersonCard        = document.getElementById('refine-person-card');
     var refinePersonCardContent = document.getElementById('refine-person-card-content');
