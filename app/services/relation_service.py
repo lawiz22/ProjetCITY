@@ -758,8 +758,7 @@ def get_entity_suggestions(
                 break
         if matched is None:
             matched = _match_monument_by_tokens(name, all_monuments or [])
-        if matched and matched.get("monument_id") in related_ids:
-            continue
+        is_linked = bool(matched and matched.get("monument_id") in related_ids)
         location = r["location"] or ""
         query = f"{name}, {location}".strip(", ") if location else name
         items.append({
@@ -772,6 +771,7 @@ def get_entity_suggestions(
             "description": r["description"] or "",
             "query": query[:140],
             "in_db": matched is not None,
+            "linked": is_linked,
             "monument_id": matched["monument_id"] if matched else None,
             "monument_slug": matched["monument_slug"] if matched else None,
             "monument_name": matched["monument_name"] if matched else None,
