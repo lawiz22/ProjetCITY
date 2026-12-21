@@ -472,18 +472,18 @@ def linkify_monument_mentions(text: str, monuments: list[dict[str, Any]], url_bu
     return Markup("").join(parts)
 
 
-def _extract_achievement_monument_query(item_text: str) -> str:
-    """Extract a clean monument + city query from an achievement bullet for AI Lab prefill."""
-    head = re.split(r"\s*:\s*", item_text.strip(), maxsplit=1)[0].strip()
-    # Strip parenthetical year/date ranges like (1875), (1903-1907), (1883, agrandie en 1893)
-    head = re.sub(r"\s*\(\s*\d{4}[^)]*\)", "", head).strip()
-    head = head.rstrip(".,;–—- ").strip()
-    return head[:120]
-
+_ACH_ACTION_PREFIX_RE = re.compile(
+    r"^(?:construction|conception|r[ée]alisation|[ée]dification|restauration|cr[ée]ation|agrandissement|ach[èe]vement)\s+"
+    r"(?:du|de\s+la|de\s+l['’]|des|d['’])\s*",
+    re.IGNORECASE,
+)
 
 _ACH_STOPWORDS = {
-    "de", "du", "des", "la", "le", "les", "l", "d", "et", "en", "au", "aux", "un", "une",
-    "the", "of", "and", "in", "on", "at", "for", "a", "an", "to", "by",
+    "de", "du", "des", "la", "le", "les", "l", "d", "et", "en", "au", "aux", "un", "une", "a",
+    "the", "of", "and", "in", "on", "at", "for", "an", "to", "by",
+    "actuel", "actuelle", "aujourd", "hui", "ancien", "ancienne", "anciennement",
+    "ukraine", "autriche", "croatie", "suisse", "allemagne", "slovaquie", "france",
+    "republique", "tcheque", "etats", "unis", "canada", "italie", "espagne", "hongrie",
 }
 
 _FR_EN_BUILDING_EQUIV = {
@@ -509,36 +509,70 @@ _FR_EN_BUILDING_EQUIV = {
     "mairie": "hall",
     "bibliotheque": "library",
     "theatre": "theater",
+    "volkstheater": "volkstheater",
+    "staatstheater": "staatstheater",
+    "opera": "opera",
     "universite": "university",
 }
 
 
-def _semantic_tokens(text: str) -> set[str]:
+def _extract_achievement_monument_query(item_text: str) -> str:
+    """Extract a clean monument + city query from an achievement bullet for AI Lab prefill."""
+    head = re.split(r"\s*:\s*", item_text.strip(), maxsplit=1)[0].strip()
+    head = _ACH_ACTION_PREFIX_RE.sub("", head).strip()
+    # Strip parenthetical year/date ranges like (1875), (1903-1907), (1883, agrandie en 1893)
+    head = re.sub(r"\s*\(\s*\d{4}[^)]*\)", "", head).strip()
+    head = head.rstrip(".,;–—- ").strip()
+    return head[:120]
+
+
+def _semantic_tokens(text: str, *, include_parens: bool = True) -> set[str]:
+    source = text if include_parens else _strip_parens(text)
     out: set[str] = set()
-    for w in _norm(_strip_parens(text)).split():
+    for w in _norm(source).split():
         if not w or w in _ACH_STOPWORDS or w.isdigit():
             continue
         out.add(_FR_EN_BUILDING_EQUIV.get(w, w))
     return out
 
 
-def _match_monument_by_tokens(head_text: str, monuments: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """Fallback bilingual token match between an achievement title and DB monuments."""
-    head_tokens = _semantic_tokens(head_text)
+def _match_monument_by_tokens(
+    head_text: str,
+    monuments: list[dict[str, Any]],
+    *,
+    item_years: set[int] | None = None,
+) -> dict[str, Any] | None:
+    """Flexible bilingual token match between an achievement title and DB monuments."""
+    cleaned_head = _ACH_ACTION_PREFIX_RE.sub("", head_text.strip())
+    head_tokens = _semantic_tokens(cleaned_head, include_parens=True)
+    short_title = re.split(r"[,(]", cleaned_head, maxsplit=1)[0]
+    short_tokens = _semantic_tokens(short_title, include_parens=False) or head_tokens
     if len(head_tokens) < 2:
         return None
+
     best: tuple[float, dict[str, Any]] | None = None
     for m in monuments:
-        mon_tokens = _semantic_tokens(m.get("monument_name") or "")
+        mon_tokens = _semantic_tokens(m.get("monument_name") or "", include_parens=True)
         if len(mon_tokens) < 2:
             continue
         common = head_tokens & mon_tokens
         if len(common) < 2:
             continue
-        recall = len(common) / len(mon_tokens)
-        precision = len(common) / len(head_tokens)
-        if recall >= 0.75 or (len(common) >= 3 and recall >= 0.6):
-            score = recall + precision + (len(common) * 0.1)
+        mon_recall = len(common) / len(mon_tokens)
+        short_precision = len(short_tokens & mon_tokens) / max(len(short_tokens), 1)
+        year_val = m.get("construction_year")
+        year_match = bool(
+            item_years and year_val is not None
+            and any(abs(int(year_val) - y) <= 1 for y in item_years)
+        )
+        matched = (
+            mon_recall >= 0.75
+            or (len(common) >= 3 and mon_recall >= 0.55)
+            or (len(common) >= 2 and short_precision >= 0.65)
+            or (len(common) >= 2 and year_match)
+        )
+        if matched:
+            score = mon_recall + short_precision + (len(common) * 0.15) + (0.5 if year_match else 0.0)
             if best is None or score > best[0]:
                 best = (score, m)
     return best[1] if best else None
@@ -583,21 +617,25 @@ def parse_achievements_items(
         in_db = "<a href=" in str(linked)
         if not in_db:
             head_part = re.split(r"\s*:\s*", item_text, maxsplit=1)[0]
+            item_years = {int(y) for y in re.findall(r"\b(1\d{3}|20\d{2})\b", head_part)}
             # Prefer related monuments first, then all DB monuments
             matched_mon = (
-                _match_monument_by_tokens(head_part, related_monuments or [])
-                or _match_monument_by_tokens(head_part, candidate_monuments)
+                _match_monument_by_tokens(head_part, related_monuments or [], item_years=item_years)
+                or _match_monument_by_tokens(head_part, candidate_monuments, item_years=item_years)
             )
             if matched_mon and matched_mon.get("monument_slug"):
                 in_db = True
-                # Linkify the title portion before the first comma, paren-date, or colon
-                title_match = re.match(r"^([^,:]+?)(?=\s*(?:,|\(\s*\d{4}|:|$))", item_text)
-                link_label = title_match.group(1).strip() if title_match else head_part.strip()
-                rest = item_text[len(link_label):]
+                # Keep any leading action prefix ("Conception du ", "Construction du ") as plain text
+                prefix_match = _ACH_ACTION_PREFIX_RE.match(item_text)
+                prefix = prefix_match.group(0) if prefix_match else ""
+                body = item_text[len(prefix):]
+                title_match = re.match(r"^([^,:]+?)(?=\s*(?:,|\(\s*\d{4}|:|$))", body)
+                link_label = title_match.group(1).strip() if title_match else body.strip()
+                rest = body[len(link_label):]
                 href = url_builder(matched_mon["monument_slug"])
                 linked = Markup(
-                    '<a href="{href}" target="_blank" rel="noopener" style="text-decoration:underline;font-weight:600;">{label} ↗</a>{rest}'
-                ).format(href=href, label=link_label, rest=rest)
+                    '{prefix}<a href="{href}" target="_blank" rel="noopener" style="text-decoration:underline;font-weight:600;">{label} ↗</a>{rest}'
+                ).format(prefix=prefix, href=href, label=link_label, rest=rest)
 
         ai_query = "" if in_db else _extract_achievement_monument_query(item_text)
         items.append({

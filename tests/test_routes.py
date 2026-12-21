@@ -598,6 +598,35 @@ class TestEntityRelations:
         assert 'href="/monuments/wisconsin-state-capitol"' in str(items[1]["html"])
         assert "Capitole de l&#39;État du Wisconsin ↗</a>" in str(items[1]["html"])
 
+    def test_parse_achievements_items_handles_short_long_coarchitect_variants(self):
+        from app.services.relation_service import parse_achievements_items
+
+        text = (
+            "- Opéra d'Odessa, Ukraine (1887).\n"
+            "- Volkstheater de Vienne, Autriche (1889).\n"
+            "- Conception de l'Opéra de Zurich (1891)."
+        )
+        related = [
+            {
+                "monument_name": "Théâtre d'opéra et de ballet d'Odessa",
+                "monument_slug": "theatre-opera-ballet-odessa",
+                "construction_year": 1887,
+            },
+            {
+                "monument_name": "Deutsches Volkstheater (Vienne)",
+                "monument_slug": "deutsches-volkstheater-vienne",
+                "construction_year": 1889,
+            },
+        ]
+        items = parse_achievements_items(text, related, [], lambda slug: f"/monuments/{slug}")
+        assert len(items) == 3
+        assert items[0]["in_db"] is True
+        assert 'href="/monuments/theatre-opera-ballet-odessa"' in str(items[0]["html"])
+        assert items[1]["in_db"] is True
+        assert 'href="/monuments/deutsches-volkstheater-vienne"' in str(items[1]["html"])
+        assert items[2]["in_db"] is False
+        assert items[2]["ai_monument_query"] == "Opéra de Zurich"
+
     def test_parse_discovered_monuments_cross_checks_db_and_excludes_linked(self):
         from app.services.relation_service import parse_discovered_monuments
 
