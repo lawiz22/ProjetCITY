@@ -742,6 +742,24 @@ def run_migrations(config: Mapping[str, Any]) -> None:
         """)
         cur.execute("CREATE INDEX IF NOT EXISTS idx_entity_relation_source ON entity_relation (source_type, source_id)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_entity_relation_target ON entity_relation (target_type, target_id)")
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS entity_suggestion (
+                suggestion_id BIGSERIAL PRIMARY KEY,
+                source_type TEXT NOT NULL CHECK (source_type IN ('person', 'monument', 'city', 'region', 'country', 'event', 'legend')),
+                source_id BIGINT NOT NULL,
+                target_type TEXT NOT NULL CHECK (target_type IN ('person', 'monument', 'city', 'region', 'country', 'event', 'legend')),
+                name TEXT NOT NULL,
+                name_norm TEXT NOT NULL,
+                location TEXT,
+                year_text TEXT,
+                role_label TEXT,
+                relation_type TEXT NOT NULL DEFAULT 'architect',
+                description TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                UNIQUE (source_type, source_id, target_type, name_norm)
+            )
+        """)
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_entity_suggestion_source ON entity_suggestion (source_type, source_id, target_type)")
         try:
             cur.execute(
                 "SELECT setval(pg_get_serial_sequence('entity_relation', 'relation_id'), "

@@ -246,12 +246,16 @@ def delete_relation(conn: Any, relation_id: int) -> bool:
 
 
 def delete_entity_relations(conn: Any, entity_type: str, entity_id: int) -> None:
-    """Remove all relations where the given entity is source or target."""
+    """Remove all relations and saved suggestions where the given entity is source or target."""
     conn.execute(
         """DELETE FROM entity_relation
            WHERE (source_type = ? AND source_id = ?)
               OR (target_type = ? AND target_id = ?)""",
         (entity_type, int(entity_id), entity_type, int(entity_id)),
+    )
+    conn.execute(
+        "DELETE FROM entity_suggestion WHERE source_type = ? AND source_id = ?",
+        (entity_type, int(entity_id)),
     )
 
 
@@ -679,3 +683,103 @@ def parse_discovered_monuments(
             "monument_name": matched["monument_name"] if matched else None,
         })
     return results
+
+
+def save_entity_suggestions(
+    conn: Any,
+    source_type: str,
+    source_id: int,
+    target_type: str,
+    suggestions: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Persist AI-discovered suggestions in entity_suggestion and attach suggestion_id."""
+    saved_items: list[dict[str, Any]] = []
+    for item in suggestions:
+        name = (item.get("name") or "").strip()
+        name_norm = _norm(name)
+        if not name or not name_norm:
+            continue
+        cur = conn.execute(
+            """INSERT INTO entity_suggestion
+               (source_type, source_id, target_type, name, name_norm, location, year_text, role_label, relation_type, description)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT (source_type, source_id, target_type, name_norm) DO NOTHING
+               RETURNING suggestion_id""",
+            (
+                source_type, int(source_id), target_type, name, name_norm,
+                item.get("location") or "", item.get("year") or "",
+                item.get("role") or "", item.get("relation_type") or "architect",
+                item.get("description") or "",
+            ),
+        )
+        row = cur.fetchone()
+        if row:
+            sid = row[0]
+        else:
+            existing = conn.execute(
+                """SELECT suggestion_id FROM entity_suggestion
+                   WHERE source_type = ? AND source_id = ? AND target_type = ? AND name_norm = ?""",
+                (source_type, int(source_id), target_type, name_norm),
+            ).fetchone()
+            sid = existing[0] if existing else None
+        saved_items.append({**item, "suggestion_id": sid})
+    conn.commit()
+    return saved_items
+
+
+def get_entity_suggestions(
+    conn: Any,
+    source_type: str,
+    source_id: int,
+    target_type: str,
+    related_monuments: list[dict[str, Any]],
+    all_monuments: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Load persisted suggestions for an entity, automatically hiding ones already linked."""
+    rows = conn.execute(
+        """SELECT suggestion_id, name, name_norm, location, year_text, role_label, relation_type, description
+           FROM entity_suggestion
+           WHERE source_type = ? AND source_id = ? AND target_type = ?
+           ORDER BY suggestion_id ASC""",
+        (source_type, int(source_id), target_type),
+    ).fetchall()
+    if not rows:
+        return []
+
+    related_ids = {m["monument_id"] for m in (related_monuments or []) if m.get("monument_id")}
+    items: list[dict[str, Any]] = []
+    for r in rows:
+        name = r["name"]
+        key = r["name_norm"]
+        matched = None
+        for m in all_monuments or []:
+            if _norm(m.get("monument_name")) == key:
+                matched = m
+                break
+        if matched is None:
+            matched = _match_monument_by_tokens(name, all_monuments or [])
+        if matched and matched.get("monument_id") in related_ids:
+            continue
+        location = r["location"] or ""
+        query = f"{name}, {location}".strip(", ") if location else name
+        items.append({
+            "suggestion_id": r["suggestion_id"],
+            "name": name,
+            "location": location,
+            "year": r["year_text"] or "",
+            "role": r["role_label"] or "",
+            "relation_type": r["relation_type"] or "architect",
+            "description": r["description"] or "",
+            "query": query[:140],
+            "in_db": matched is not None,
+            "monument_id": matched["monument_id"] if matched else None,
+            "monument_slug": matched["monument_slug"] if matched else None,
+            "monument_name": matched["monument_name"] if matched else None,
+        })
+    return items
+
+
+def delete_entity_suggestion(conn: Any, suggestion_id: int) -> bool:
+    cur = conn.execute("DELETE FROM entity_suggestion WHERE suggestion_id = ?", (int(suggestion_id),))
+    conn.commit()
+    return cur.rowcount > 0

@@ -7631,6 +7631,7 @@ def person_detail(person_slug: str) -> str:
     from .services.person_service import get_person, CATEGORY_LABELS, CATEGORY_EMOJIS
     from .services.city_photos import count_missing_photos
     from .services.relation_service import (
+        get_entity_suggestions,
         get_person_monuments,
         parse_achievements_items,
         PERSON_MONUMENT_RELATIONS,
@@ -7653,6 +7654,9 @@ def person_detail(person_slug: str) -> str:
         all_monuments,
         lambda slug: url_for("web.monument_detail", monument_slug=slug),
     )
+    discovered_monuments = get_entity_suggestions(
+        conn, "person", person["person_id"], "monument", related_monuments, all_monuments
+    )
     return render_template(
         "web/person_detail.html",
         page_title=person["person_name"],
@@ -7664,6 +7668,7 @@ def person_detail(person_slug: str) -> str:
         all_monuments=all_monuments,
         person_monument_relations=PERSON_MONUMENT_RELATIONS,
         achievement_items=achievement_items,
+        discovered_monuments=discovered_monuments,
     )
 
 
@@ -10977,7 +10982,12 @@ def person_discover_monuments(person_slug: str) -> Response:
     from .db import get_db
     from .services.ai_service import chat_completion, load_settings, resolve_provider
     from .services.person_service import get_person
-    from .services.relation_service import get_person_monuments, parse_discovered_monuments
+    from .services.relation_service import (
+        get_entity_suggestions,
+        get_person_monuments,
+        parse_discovered_monuments,
+        save_entity_suggestions,
+    )
 
     conn = get_db()
     person = get_person(conn, person_slug)
@@ -10997,8 +11007,11 @@ def person_discover_monuments(person_slug: str) -> Response:
             "SELECT monument_id, monument_name, monument_slug FROM dim_monument ORDER BY monument_name ASC"
         ).fetchall()
     ]
+    existing_suggestions = get_entity_suggestions(
+        conn, "person", person["person_id"], "monument", related, all_monuments
+    )
 
-    exclude_names = [m["monument_name"] for m in related]
+    exclude_names = [m["monument_name"] for m in related] + [s["name"] for s in existing_suggestions]
     extra_exclude = (request.form.get("exclude") or "").strip()
     if extra_exclude:
         exclude_names.extend(x.strip() for x in extra_exclude.split("||") if x.strip())
@@ -11034,6 +11047,7 @@ def person_discover_monuments(person_slug: str) -> Response:
 
     reply = (result.get("reply") or "").strip()
     suggestions = [] if reply.upper() == "AUCUN" else parse_discovered_monuments(reply, related, all_monuments)
+    suggestions = save_entity_suggestions(conn, "person", person["person_id"], "monument", suggestions)
     for item in suggestions:
         item["ai_lab_url"] = url_for("web.ai_lab", tab="monument", monument=item["query"])
         if item.get("monument_slug"):
@@ -11044,3 +11058,14 @@ def person_discover_monuments(person_slug: str) -> Response:
         "suggestions": suggestions,
         "count": len(suggestions),
     })
+
+
+@web.route("/relations/suggestions/<int:suggestion_id>/delete", methods=["POST"])
+@editor_required
+def relation_suggestion_delete(suggestion_id: int) -> Response:
+    from .db import get_db
+    from .services.relation_service import delete_entity_suggestion
+
+    conn = get_db()
+    removed = delete_entity_suggestion(conn, suggestion_id)
+    return jsonify({"success": True, "deleted": removed})
