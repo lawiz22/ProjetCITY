@@ -11,7 +11,7 @@
     </div>
     <div class="options-body">
         {% if monuments %}
-        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem;">
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:.65rem;">
             {% for m in monuments %}
             <div style="display:flex;align-items:center;gap:.75rem;padding:.6rem .75rem;border-radius:10px;border:1px solid rgba(15,23,42,.08);background:rgba(255,255,255,.75);">
                 {% if m.photo_path %}

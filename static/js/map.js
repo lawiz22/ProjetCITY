@@ -319,56 +319,88 @@
 
         /* Store original (base) filters per layer id so they can be restored */
         var _ohmBaseFilters = {};
+        var _ohmLastAppliedDate = null;
+        var _ohmFilterTimer = null;
 
-        /* Apply date filter to every layer of a MapLibre GL map
-         * Uses MapLibre expression syntax (not legacy filters). */
+        /* Apply date filter ONLY to dated OHM vector layers (skip base land/ocean/ne/raster). */
         function applyOhmDateFilter(glMap, dateStr) {
             if (!glMap || !glMap.getStyle) return;
+            if (_ohmLastAppliedDate === dateStr) return;
             var style;
             try { style = glMap.getStyle(); } catch(e) { return; }
             if (!style || !style.layers) return;
+            _ohmLastAppliedDate = dateStr;
             var decYear = dateToDecimalYear(dateStr);
 
+            /* Date constraint using expression syntax */
+            var startOk = ['any',
+                ['!', ['has', 'start_decdate']],
+                ['<=', ['get', 'start_decdate'], decYear]
+            ];
+            var endOk = ['any',
+                ['!', ['has', 'end_decdate']],
+                ['>=', ['get', 'end_decdate'], decYear]
+            ];
+
             style.layers.forEach(function(layer) {
-                if (layer.type === 'background' || !layer.source) return;
+                if (layer.type === 'background' || layer.type === 'raster' || layer.type === 'hillshade' || !layer.source) return;
+                /* Only OHM's historical vector source carries start_decdate / end_decdate */
+                if (layer.source !== 'ohm' && layer.source !== 'osm') return;
 
                 /* Capture original filter on first encounter */
                 if (!(layer.id in _ohmBaseFilters)) {
                     _ohmBaseFilters[layer.id] = layer.filter ? JSON.parse(JSON.stringify(layer.filter)) : null;
                 }
                 var base = _ohmBaseFilters[layer.id];
-
-                /* Date constraint using expression syntax */
-                var startOk = ['any',
-                    ['!', ['has', 'start_decdate']],
-                    ['<=', ['get', 'start_decdate'], decYear]
-                ];
-                var endOk = ['any',
-                    ['!', ['has', 'end_decdate']],
-                    ['>=', ['get', 'end_decdate'], decYear]
-                ];
-
-                var combined;
-                if (base) {
-                    combined = ['all', base, startOk, endOk];
-                } else {
-                    combined = ['all', startOk, endOk];
-                }
+                var combined = base ? ['all', base, startOk, endOk] : ['all', startOk, endOk];
 
                 try { glMap.setFilter(layer.id, combined); } catch(e) {
-                    // Some layers (raster, hillshade) don't support filters – ignore
+                    // Ignore layers that don't support filters
                 }
             });
+        }
+
+        function attachOhmStyleReady(glMap) {
+            ohmMapReady = false;
+            _ohmBaseFilters = {};
+            _ohmLastAppliedDate = null;
+
+            function onOhmStyleReady() {
+                if (glMap !== currentMaplibreMap || ohmMapReady) return;
+                ohmMapReady = true;
+                applyOhmDateFilter(glMap, currentOhmDate);
+                try { glMap.resize(); } catch(e) {}
+            }
+
+            if (glMap.isStyleLoaded && glMap.isStyleLoaded()) {
+                onOhmStyleReady();
+            } else {
+                glMap.once('style.load', onOhmStyleReady);
+                glMap.once('load', onOhmStyleReady);
+            }
         }
 
         function setTileLayer(key, ohmDate) {
             if (!isTileAvailable(key)) key = DEFAULT_TILE_KEY;
             var provider = TILE_PROVIDERS[key];
             if (!provider) return;
-            if (currentTileLayer) map.removeLayer(currentTileLayer);
+
+            /* Fast path: switching OHM sub-styles reuses the existing WebGL map (avoids AbortError + full reload) */
+            if (provider.maplibre && currentTileKey === 'ohm-historical' && currentMaplibreMap) {
+                var nextStyle = OHM_STYLES[currentOhmStyleKey] || OHM_STYLES['ohm-main'];
+                attachOhmStyleReady(currentMaplibreMap);
+                try { currentMaplibreMap.setStyle(nextStyle.style); } catch(e) {}
+                if (ctrls.status) ctrls.status.textContent = 'Fond de carte: ' + provider.label;
+                return;
+            }
+
+            if (currentTileLayer) {
+                try { map.removeLayer(currentTileLayer); } catch(e) {}
+            }
             currentMaplibreMap = null;
             ohmMapReady = false;
             _ohmBaseFilters = {};   /* reset base filters for new style */
+            _ohmLastAppliedDate = null;
 
             if (provider.maplibre && typeof L.maplibreGL === 'function') {
                 /* Vector tile layer via MapLibre GL */
@@ -379,19 +411,7 @@
                 }).addTo(map);
                 var glMap = currentTileLayer.getMaplibreMap();
                 currentMaplibreMap = glMap;
-
-                function onOhmStyleReady() {
-                    if (ohmMapReady) return;  /* guard against double-fire */
-                    ohmMapReady = true;
-                    applyOhmDateFilter(glMap, currentOhmDate);
-                }
-
-                /* Handle both cases: style already loaded, or not yet */
-                if (glMap.isStyleLoaded && glMap.isStyleLoaded()) {
-                    onOhmStyleReady();
-                } else {
-                    glMap.once('styledata', onOhmStyleReady);
-                }
+                attachOhmStyleReady(glMap);
             } else if (provider.url) {
                 currentTileLayer = L.tileLayer(provider.url, provider.options).addTo(map);
             }
@@ -406,7 +426,12 @@
         function updateOhmDate(year) {
             currentOhmDate = year + '-01-01';
             if (currentTileKey === 'ohm-historical' && currentMaplibreMap && ohmMapReady) {
-                applyOhmDateFilter(currentMaplibreMap, currentOhmDate);
+                clearTimeout(_ohmFilterTimer);
+                _ohmFilterTimer = setTimeout(function() {
+                    if (currentMaplibreMap && ohmMapReady) {
+                        applyOhmDateFilter(currentMaplibreMap, currentOhmDate);
+                    }
+                }, 120);
             }
         }
 
@@ -431,6 +456,13 @@
         }
         syncOhmStyleDropdown();
         setTileLayer(currentTileKey);
+
+        /* Keep MapLibre GL canvas synced with Leaflet container resizes (Time Travel, etc.) */
+        map.on('resize', function () {
+            if (currentMaplibreMap) {
+                try { currentMaplibreMap.resize(); } catch (e) {}
+            }
+        });
 
         /* Tile select change handler */
         if (tileSelect) {
