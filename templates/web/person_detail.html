@@ -90,11 +90,13 @@
     {% endif %}
 
     {% if person.achievements %}
+    {% set is_event_target = (achievement_target == 'event') %}
+    {% set active_discovered = discovered_events if is_event_target else discovered_monuments %}
     <section class="panel" id="person-achievements-panel">
         <div class="panel-head" style="display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap;">
             <h2 style="margin:0;">🏆 Réalisations</h2>
             {% if current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
-            <button type="button" class="event-search-web-btn person-discover-monuments-btn" data-target-box="person-achievements-discover-results" title="Utiliser l'IA pour découvrir d'autres monuments conçus par {{ person.person_name }}" style="width:auto;flex:0 0 auto;padding:.22rem .65rem;font-size:.78rem;line-height:1.2;white-space:nowrap;">🔍 Autres (IA)</button>
+            <button type="button" class="event-search-web-btn person-discover-monuments-btn" data-target-box="person-achievements-discover-results" data-discover-kind="{{ achievement_target }}" data-discover-url="{{ url_for('web.person_discover_events', person_slug=person.person_slug) if is_event_target else url_for('web.person_discover_monuments', person_slug=person.person_slug) }}" title="Utiliser l'IA pour découvrir d'autres {{ 'événements' if is_event_target else 'monuments' }} liés à {{ person.person_name }}" style="width:auto;flex:0 0 auto;padding:.22rem .65rem;font-size:.78rem;line-height:1.2;white-space:nowrap;">🔍 Autres (IA)</button>
             {% endif %}
         </div>
         <div class="options-body event-text-body">
@@ -103,8 +105,13 @@
                 {% for item in achievement_items %}
                 <li style="line-height:1.5;">
                     <span>{{ item.html }}</span>
-                    {% if not item.in_db and item.ai_monument_query and current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
-                    <a href="{{ url_for('web.ai_lab', tab='monument', monument=item.ai_monument_query) }}" target="_blank" rel="noopener" title="Générer la fiche monument dans AI Lab" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.4rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(37,99,235,.35);background:rgba(37,99,235,.08);color:#1d4ed8;text-decoration:none;white-space:nowrap;vertical-align:baseline;">✨ Générer IA</a>
+                    {% set q_val = item.ai_query if is_event_target else item.ai_monument_query %}
+                    {% if not item.in_db and q_val and current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
+                    {% if is_event_target %}
+                    <a href="{{ url_for('web.ai_lab', tab='evenement', event=q_val) }}" target="_blank" rel="noopener" title="Générer la fiche événement dans AI Lab" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.4rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(37,99,235,.35);background:rgba(37,99,235,.08);color:#1d4ed8;text-decoration:none;white-space:nowrap;vertical-align:baseline;">✨ Générer IA</a>
+                    {% else %}
+                    <a href="{{ url_for('web.ai_lab', tab='monument', monument=q_val) }}" target="_blank" rel="noopener" title="Générer la fiche monument dans AI Lab" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.4rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(37,99,235,.35);background:rgba(37,99,235,.08);color:#1d4ed8;text-decoration:none;white-space:nowrap;vertical-align:baseline;">✨ Générer IA</a>
+                    {% endif %}
                     {% endif %}
                 </li>
                 {% endfor %}
@@ -114,27 +121,43 @@
             <p>{{ para }}</p>
             {% endfor %}
             {% endif %}
-            <div id="person-achievements-discover-results" style="{% if not discovered_monuments %}display:none;{% endif %}margin-top:.85rem;padding-top:.75rem;border-top:1px solid rgba(15,23,42,.08);">
-                {% if discovered_monuments %}
-                <div style="font-weight:700;margin-bottom:.5rem;">✨ Autres monuments proposés par l'IA</div>
+            <div id="person-achievements-discover-results" style="{% if not active_discovered %}display:none;{% endif %}margin-top:.85rem;padding-top:.75rem;border-top:1px solid rgba(15,23,42,.08);">
+                {% if active_discovered %}
+                <div style="font-weight:700;margin-bottom:.5rem;">✨ Autres {{ 'événements' if is_event_target else 'monuments' }} proposés par l'IA</div>
                 <ul style="margin:0;padding-left:1.25rem;display:flex;flex-direction:column;gap:.55rem;">
-                    {% for item in discovered_monuments %}
+                    {% for item in active_discovered %}
                     <li style="line-height:1.45;" data-suggestion-id="{{ item.suggestion_id }}">
-                        {% if item.in_db and item.monument_slug %}
-                        <a href="{{ url_for('web.monument_detail', monument_slug=item.monument_slug) }}" target="_blank" rel="noopener" style="text-decoration:underline;font-weight:600;">{{ item.name }} ↗</a>
+                        {% if is_event_target %}
+                            {% if item.in_db and item.event_slug %}
+                            <a href="{{ url_for('web.event_detail', event_slug=item.event_slug) }}" target="_blank" rel="noopener" style="text-decoration:underline;font-weight:600;">{{ item.name }} ↗</a>
+                            {% else %}
+                            <strong>{{ item.name }}</strong>
+                            {% endif %}
                         {% else %}
-                        <strong>{{ item.name }}</strong>
+                            {% if item.in_db and item.monument_slug %}
+                            <a href="{{ url_for('web.monument_detail', monument_slug=item.monument_slug) }}" target="_blank" rel="noopener" style="text-decoration:underline;font-weight:600;">{{ item.name }} ↗</a>
+                            {% else %}
+                            <strong>{{ item.name }}</strong>
+                            {% endif %}
                         {% endif %}
                         {% set meta_parts = [] %}
                         {% if item.location %}{% set _ = meta_parts.append(item.location) %}{% endif %}
                         {% if item.year %}{% set _ = meta_parts.append(item.year) %}{% endif %}
-                        {% if item.role %}{% set _ = meta_parts.append(item.role) %}{% endif %}
+                        {% if not is_event_target and item.role %}{% set _ = meta_parts.append(item.role) %}{% endif %}
                         {% if meta_parts %} <span style="opacity:.75;font-size:.86rem;">({{ meta_parts|join(' · ') }})</span>{% endif %}
                         {% if item.description %} — {{ item.description }}{% endif %}
-                        {% if item.in_db and item.monument_id and not item.linked and current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
-                        <button type="button" class="discover-link-btn" data-mon-id="{{ item.monument_id }}" data-rel-type="{{ item.relation_type }}" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.35rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(22,163,74,.4);background:rgba(22,163,74,.1);color:#15803d;cursor:pointer;width:auto;">🔗 Associer</button>
-                        {% elif not item.in_db and current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
-                        <a href="{{ url_for('web.ai_lab', tab='monument', monument=item.query) }}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.4rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(37,99,235,.35);background:rgba(37,99,235,.08);color:#1d4ed8;text-decoration:none;white-space:nowrap;">✨ Générer IA</a>
+                        {% if is_event_target %}
+                            {% if item.in_db and item.event_id and not item.linked and current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
+                            <button type="button" class="discover-link-btn" data-target-type="event" data-target-id="{{ item.event_id }}" data-rel-type="participant" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.35rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(22,163,74,.4);background:rgba(22,163,74,.1);color:#15803d;cursor:pointer;width:auto;">🔗 Associer</button>
+                            {% elif not item.in_db and current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
+                            <a href="{{ url_for('web.ai_lab', tab='evenement', event=item.query) }}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.4rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(37,99,235,.35);background:rgba(37,99,235,.08);color:#1d4ed8;text-decoration:none;white-space:nowrap;">✨ Générer IA</a>
+                            {% endif %}
+                        {% else %}
+                            {% if item.in_db and item.monument_id and not item.linked and current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
+                            <button type="button" class="discover-link-btn" data-target-type="monument" data-target-id="{{ item.monument_id }}" data-rel-type="{{ item.relation_type }}" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.35rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(22,163,74,.4);background:rgba(22,163,74,.1);color:#15803d;cursor:pointer;width:auto;">🔗 Associer</button>
+                            {% elif not item.in_db and current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
+                            <a href="{{ url_for('web.ai_lab', tab='monument', monument=item.query) }}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.4rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(37,99,235,.35);background:rgba(37,99,235,.08);color:#1d4ed8;text-decoration:none;white-space:nowrap;">✨ Générer IA</a>
+                            {% endif %}
                         {% endif %}
                         {% if current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
                         <button type="button" class="discover-dismiss-btn" data-suggestion-id="{{ item.suggestion_id }}" title="Retirer cette suggestion" style="display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;min-width:20px;margin-left:.3rem;padding:0;border-radius:999px;border:1px solid rgba(15,23,42,.15);background:transparent;color:inherit;font-size:.7rem;cursor:pointer;vertical-align:middle;">✕</button>
@@ -163,6 +186,66 @@
 </section>
 {% endif %}
 
+<!-- Événements associés -->
+{% if related_events or (achievement_target == 'event' and current_user and current_user.role in ('admin', 'editeur', 'collaborateur')) %}
+<section class="panel" id="person-events-panel">
+    <div class="panel-head" style="display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap;">
+        <div>
+            <h2>📅 Événements associés</h2>
+            <span>{{ related_events|length }} événement{% if related_events|length != 1 %}s{% endif %}</span>
+        </div>
+        {% if current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
+        <button type="button" class="event-search-web-btn person-discover-monuments-btn" data-target-box="person-events-discover-results" data-discover-kind="event" data-discover-url="{{ url_for('web.person_discover_events', person_slug=person.person_slug) }}" title="Découvrir d'autres événements liés à {{ person.person_name }}" style="width:auto;flex:0 0 auto;padding:.22rem .65rem;font-size:.78rem;line-height:1.2;white-space:nowrap;">🔍 Autres (IA)</button>
+        {% endif %}
+    </div>
+    <div class="options-body">
+        {% if related_events %}
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:.65rem;">
+            {% for ev in related_events %}
+            <div style="display:flex;align-items:center;gap:.75rem;padding:.6rem .75rem;border-radius:10px;border:1px solid rgba(15,23,42,.08);background:rgba(255,255,255,.75);">
+                {% if ev.photo_path %}
+                <a href="{{ url_for('web.event_detail', event_slug=ev.event_slug) }}" target="_blank" rel="noopener" style="flex-shrink:0;" title="Ouvrir l'événement dans un nouvel onglet">
+                    <img src="{{ url_for('static', filename=ev.photo_path|thumb_url) }}" alt="{{ ev.event_name }}" style="width:52px;height:52px;object-fit:cover;border-radius:8px;display:block;">
+                </a>
+                {% endif %}
+                <div style="min-width:0;flex:1;">
+                    <a href="{{ url_for('web.event_detail', event_slug=ev.event_slug) }}" target="_blank" rel="noopener" style="font-weight:700;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="Ouvrir dans un nouvel onglet">
+                        {{ event_category_emojis.get(ev.event_category, '📅') }} {{ ev.event_name }} ↗
+                    </a>
+                    <div style="font-size:.82rem;opacity:.8;margin-top:.15rem;">
+                        {% if ev.event_year %}<span>{{ ev.event_year }}</span>{% endif %}
+                    </div>
+                </div>
+                {% if current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
+                <button type="button" class="rel-delete-btn" data-rel-id="{{ ev.relation_id }}" title="Retirer l'association" style="width:26px;height:26px;min-width:26px;flex:0 0 26px;padding:0;border-radius:999px;border:1px solid rgba(15,23,42,.15);background:transparent;color:inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-size:.78rem;line-height:1;">✕</button>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p style="opacity:.65;margin:0 0 .75rem;">Aucun événement associé pour l'instant.</p>
+        {% endif %}
+
+        {% if current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
+        <form id="person-add-event-form" style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin-top:.85rem;padding-top:.75rem;border-top:1px solid rgba(15,23,42,.08);">
+            <input type="hidden" name="source_type" value="person">
+            <input type="hidden" name="source_id" value="{{ person.person_id }}">
+            <input type="hidden" name="target_type" value="event">
+            <input type="hidden" name="relation_type" value="participant">
+            <select name="target_id" required style="min-width:220px;flex:1 1 240px;width:auto;">
+                <option value="">— Choisir un événement à associer —</option>
+                {% for ev in all_events %}
+                <option value="{{ ev.event_id }}">{{ ev.event_name }}{% if ev.event_year %} ({{ ev.event_year }}){% endif %}</option>
+                {% endfor %}
+            </select>
+            <button type="submit" class="secondary-button inline-button" style="width:auto;flex:0 0 auto;padding:.45rem .9rem;">➕ Associer</button>
+        </form>
+        <div id="person-events-discover-results" style="display:none;margin-top:.85rem;padding-top:.75rem;border-top:1px solid rgba(15,23,42,.08);"></div>
+        {% endif %}
+    </div>
+</section>
+{% endif %}
+
 <!-- Monuments associés (architecte, ingénieur, etc.) -->
 {% if related_monuments or (current_user and current_user.role in ('admin', 'editeur', 'collaborateur')) %}
 <section class="panel" id="person-monuments-panel">
@@ -172,7 +255,7 @@
             <span>{{ related_monuments|length }} monument{% if related_monuments|length != 1 %}s{% endif %}</span>
         </div>
         {% if current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
-        <button type="button" class="event-search-web-btn person-discover-monuments-btn" data-target-box="person-discover-results" title="Utiliser l'IA pour découvrir d'autres monuments conçus par {{ person.person_name }}" style="width:auto;flex:0 0 auto;padding:.22rem .65rem;font-size:.78rem;line-height:1.2;white-space:nowrap;">🔍 Autres (IA)</button>
+        <button type="button" class="event-search-web-btn person-discover-monuments-btn" data-target-box="person-discover-results" data-discover-kind="monument" data-discover-url="{{ url_for('web.person_discover_monuments', person_slug=person.person_slug) }}" title="Utiliser l'IA pour découvrir d'autres monuments conçus par {{ person.person_name }}" style="width:auto;flex:0 0 auto;padding:.22rem .65rem;font-size:.78rem;line-height:1.2;white-space:nowrap;">🔍 Autres (IA)</button>
         {% endif %}
     </div>
     <div class="options-body">
@@ -225,16 +308,18 @@
         <div id="person-discover-results" style="display:none;margin-top:.85rem;padding-top:.75rem;border-top:1px solid rgba(15,23,42,.08);"></div>
         <script>
         (function() {
-            var form = document.getElementById('person-add-monument-form');
-            if (form) {
-                form.addEventListener('submit', function(e) {
-                    e.preventDefault();
-                    fetch('{{ url_for("web.relation_add") }}', { method: 'POST', body: new FormData(form) })
-                        .then(function(r) { return r.json(); })
-                        .then(function(d) { if (d.success) location.reload(); else alert(d.error || 'Erreur'); });
-                });
-            }
-            document.querySelectorAll('#person-monuments-panel .rel-delete-btn').forEach(function(btn) {
+            ['person-add-monument-form', 'person-add-event-form'].forEach(function(fid) {
+                var f = document.getElementById(fid);
+                if (f) {
+                    f.addEventListener('submit', function(e) {
+                        e.preventDefault();
+                        fetch('{{ url_for("web.relation_add") }}', { method: 'POST', body: new FormData(f) })
+                            .then(function(r) { return r.json(); })
+                            .then(function(d) { if (d.success) location.reload(); else alert(d.error || 'Erreur'); });
+                    });
+                }
+            });
+            document.querySelectorAll('#person-monuments-panel .rel-delete-btn, #person-events-panel .rel-delete-btn').forEach(function(btn) {
                 btn.addEventListener('click', function() {
                     if (!confirm('Retirer cette association ?')) return;
                     fetch('/relations/' + btn.dataset.relId + '/delete', { method: 'POST' })
@@ -257,8 +342,8 @@
                         var linkFd = new FormData();
                         linkFd.append('source_type', 'person');
                         linkFd.append('source_id', '{{ person.person_id }}');
-                        linkFd.append('target_type', 'monument');
-                        linkFd.append('target_id', btn.dataset.monId);
+                        linkFd.append('target_type', btn.dataset.targetType || 'monument');
+                        linkFd.append('target_id', btn.dataset.targetId || btn.dataset.monId);
                         linkFd.append('relation_type', btn.dataset.relType || 'architect');
                         fetch('{{ url_for("web.relation_add") }}', { method: 'POST', body: linkFd })
                             .then(function(r) { return r.json(); })
@@ -283,10 +368,13 @@
             }
             bindDiscoverActions(document.getElementById('person-achievements-discover-results'));
             bindDiscoverActions(document.getElementById('person-discover-results'));
+            bindDiscoverActions(document.getElementById('person-events-discover-results'));
 
             discoverBtns.forEach(function(discoverBtn) {
                 discoverBtn.addEventListener('click', function() {
                     var discoverBox = document.getElementById(discoverBtn.dataset.targetBox || 'person-discover-results');
+                    var kind = discoverBtn.dataset.discoverKind || 'monument';
+                    var endpoint = discoverBtn.dataset.discoverUrl || '{{ url_for("web.person_discover_monuments", person_slug=person.person_slug) }}';
                     if (!discoverBox) return;
                     discoverBtns.forEach(function(b) { b.disabled = true; b.textContent = '⏳ IA…'; });
                     discoverBox.style.display = '';
@@ -297,7 +385,7 @@
                     if (discoveredNames.length) {
                         fd.append('exclude', discoveredNames.join('||'));
                     }
-                    fetch('{{ url_for("web.person_discover_monuments", person_slug=person.person_slug) }}', { method: 'POST', body: fd })
+                    fetch(endpoint, { method: 'POST', body: fd })
                         .then(function(r) { return r.json(); })
                         .then(function(d) {
                             discoverBtns.forEach(function(b) { b.disabled = false; b.textContent = '🔄 Encore (IA)'; });
@@ -307,31 +395,38 @@
                             }
                             if (!d.suggestions || !d.suggestions.length) {
                                 if (!discoverBox.querySelector('ul')) {
-                                    discoverBox.innerHTML = '<p style="opacity:.75;margin:0;">Aucun autre monument trouvé pour le moment.</p>';
+                                    discoverBox.innerHTML = '<p style="opacity:.75;margin:0;">Aucun autre élément trouvé pour le moment.</p>';
                                 }
                                 return;
                             }
                             var ul = discoverBox.querySelector('ul');
                             if (!ul) {
-                                discoverBox.innerHTML = '<div style="font-weight:700;margin-bottom:.5rem;">✨ Autres monuments proposés par l\'IA</div><ul style="margin:0;padding-left:1.25rem;display:flex;flex-direction:column;gap:.55rem;"></ul>';
+                                var label = (kind === 'event') ? 'événements' : 'monuments';
+                                discoverBox.innerHTML = '<div style="font-weight:700;margin-bottom:.5rem;">✨ Autres ' + label + ' proposés par l\'IA</div><ul style="margin:0;padding-left:1.25rem;display:flex;flex-direction:column;gap:.55rem;"></ul>';
                                 ul = discoverBox.querySelector('ul');
                             }
                             d.suggestions.forEach(function(item) {
                                 discoveredNames.push(item.name);
                                 var li = document.createElement('li');
                                 li.style.lineHeight = '1.45';
-                                var meta = [item.location, item.year, item.role].filter(Boolean).join(' · ');
+                                var meta = (kind === 'event')
+                                    ? [item.location, item.year].filter(Boolean).join(' · ')
+                                    : [item.location, item.year, item.role].filter(Boolean).join(' · ');
+                                var targetId = (kind === 'event') ? item.event_id : item.monument_id;
+                                var detailUrl = (kind === 'event') ? item.event_url : item.monument_url;
+                                var titleHtml = (item.in_db && detailUrl)
+                                    ? '<a href="' + escHtml(detailUrl) + '" target="_blank" rel="noopener" style="text-decoration:underline;font-weight:600;">' + escHtml(item.name) + ' ↗</a>'
+                                    : '<strong>' + escHtml(item.name) + '</strong>';
                                 var actionHtml = '';
-                                if (item.in_db && item.monument_id) {
-                                    actionHtml = ' <a href="' + escHtml(item.monument_url) + '" target="_blank" rel="noopener" style="margin-left:.35rem;font-weight:600;text-decoration:underline;">Voir ↗</a>'
-                                        + ' <button type="button" class="discover-link-btn" data-mon-id="' + item.monument_id + '" data-rel-type="' + escHtml(item.relation_type) + '" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.35rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(22,163,74,.4);background:rgba(22,163,74,.1);color:#15803d;cursor:pointer;width:auto;">🔗 Associer</button>';
+                                if (item.in_db && targetId) {
+                                    actionHtml = ' <button type="button" class="discover-link-btn" data-target-type="' + kind + '" data-target-id="' + targetId + '" data-rel-type="' + escHtml(item.relation_type || (kind === 'event' ? 'participant' : 'architect')) + '" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.35rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(22,163,74,.4);background:rgba(22,163,74,.1);color:#15803d;cursor:pointer;width:auto;">🔗 Associer</button>';
                                 } else {
                                     actionHtml = ' <a href="' + escHtml(item.ai_lab_url) + '" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.4rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(37,99,235,.35);background:rgba(37,99,235,.08);color:#1d4ed8;text-decoration:none;white-space:nowrap;">✨ Générer IA</a>';
                                 }
                                 if (item.suggestion_id) {
                                     actionHtml += ' <button type="button" class="discover-dismiss-btn" data-suggestion-id="' + item.suggestion_id + '" title="Retirer cette suggestion" style="display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;min-width:20px;margin-left:.3rem;padding:0;border-radius:999px;border:1px solid rgba(15,23,42,.15);background:transparent;color:inherit;font-size:.7rem;cursor:pointer;vertical-align:middle;">✕</button>';
                                 }
-                                li.innerHTML = '<strong>' + escHtml(item.name) + '</strong>'
+                                li.innerHTML = titleHtml
                                     + (meta ? ' <span style="opacity:.75;font-size:.86rem;">(' + escHtml(meta) + ')</span>' : '')
                                     + (item.description ? ' — ' + escHtml(item.description) : '')
                                     + actionHtml;

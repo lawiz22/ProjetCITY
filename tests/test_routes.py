@@ -669,6 +669,35 @@ class TestEntityRelations:
         )
         assert locs == [{"city_name": "New York City", "region": "New York", "country": "United States"}]
 
+    def test_is_monument_creator_distinguishes_architects_from_historical_leaders(self):
+        from app.services.relation_service import is_monument_creator, parse_achievements_event_items
+
+        pierre_boucher = {
+            "person_name": "Pierre Boucher",
+            "summary": "Gouverneur de Trois-Rivières et fondateur de la seigneurie de Boucherville en Nouvelle-France.",
+            "biography": "Colonisateur, diplomate et magistrat.",
+        }
+        george_post = {
+            "person_name": "George Browne Post",
+            "summary": "Architecte américain pionnier des gratte-ciel à New York.",
+            "biography": "",
+        }
+        assert is_monument_creator(pierre_boucher, []) is False
+        assert is_monument_creator(george_post, []) is True
+
+        items = parse_achievements_event_items(
+            "- Défense de Trois-Rivières, Trois-Rivières (1653) : commandement de la garnison.\n"
+            "- Mission diplomatique en France, Paris (1661-1662) : représentation auprès de Louis XIV.",
+            [],
+            [{"event_id": 1, "event_name": "Défense de Trois-Rivières", "event_slug": "defense-trois-rivieres", "event_year": 1653}],
+            lambda slug: f"/events/{slug}",
+        )
+        assert len(items) == 2
+        assert items[0]["in_db"] is True
+        assert 'href="/events/defense-trois-rivieres"' in str(items[0]["html"])
+        assert items[1]["in_db"] is False
+        assert "Mission diplomatique en France" in items[1]["ai_query"]
+
     def test_monument_import_preserves_photo_and_skips_generic(self, client, db_conn, monkeypatch, tmp_path):
         from io import BytesIO
         from unittest.mock import Mock

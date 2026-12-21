@@ -7699,9 +7699,14 @@ def person_detail(person_slug: str) -> str:
     from .db import get_db
     from .services.person_service import get_person, CATEGORY_LABELS, CATEGORY_EMOJIS
     from .services.city_photos import count_missing_photos
+    from .services.event_service import CATEGORY_EMOJIS as EVENT_CATEGORY_EMOJIS
     from .services.relation_service import (
+        get_entity_event_suggestions,
         get_entity_suggestions,
+        get_person_events,
         get_person_monuments,
+        is_monument_creator,
+        parse_achievements_event_items,
         parse_achievements_items,
         PERSON_MONUMENT_RELATIONS,
     )
@@ -7712,32 +7717,57 @@ def person_detail(person_slug: str) -> str:
         flash("Personnage introuvable.", "error")
         return redirect(url_for("web.persons_list"))
     related_monuments = get_person_monuments(conn, person["person_id"])
+    related_events = get_person_events(conn, person["person_id"])
     all_monuments = [
         dict(r) for r in conn.execute(
             "SELECT monument_id, monument_name, monument_slug, construction_year FROM dim_monument ORDER BY monument_name ASC"
         ).fetchall()
     ]
-    achievement_items = parse_achievements_items(
-        person.get("achievements") or "",
-        related_monuments,
-        all_monuments,
-        lambda slug: url_for("web.monument_detail", monument_slug=slug),
-    )
-    discovered_monuments = get_entity_suggestions(
-        conn, "person", person["person_id"], "monument", related_monuments, all_monuments
-    )
+    all_events = [
+        dict(r) for r in conn.execute(
+            "SELECT event_id, event_name, event_slug, event_year FROM dim_event ORDER BY event_name ASC"
+        ).fetchall()
+    ]
+    achievement_target = "monument" if is_monument_creator(person, related_monuments) else "event"
+    if achievement_target == "monument":
+        achievement_items = parse_achievements_items(
+            person.get("achievements") or "",
+            related_monuments,
+            all_monuments,
+            lambda slug: url_for("web.monument_detail", monument_slug=slug),
+        )
+        discovered_monuments = get_entity_suggestions(
+            conn, "person", person["person_id"], "monument", related_monuments, all_monuments
+        )
+        discovered_events = []
+    else:
+        achievement_items = parse_achievements_event_items(
+            person.get("achievements") or "",
+            related_events,
+            all_events,
+            lambda slug: url_for("web.event_detail", event_slug=slug),
+        )
+        discovered_monuments = []
+        discovered_events = get_entity_event_suggestions(
+            conn, "person", person["person_id"], related_events, all_events
+        )
     return render_template(
         "web/person_detail.html",
         page_title=person["person_name"],
         person=person,
         category_labels=CATEGORY_LABELS,
         category_emojis=CATEGORY_EMOJIS,
+        event_category_emojis=EVENT_CATEGORY_EMOJIS,
         missing_photos_count=count_missing_photos(conn, "person", person_slug),
         related_monuments=related_monuments,
+        related_events=related_events,
         all_monuments=all_monuments,
+        all_events=all_events,
         person_monument_relations=PERSON_MONUMENT_RELATIONS,
+        achievement_target=achievement_target,
         achievement_items=achievement_items,
         discovered_monuments=discovered_monuments,
+        discovered_events=discovered_events,
     )
 
 
@@ -11313,6 +11343,92 @@ def city_discover_persons(city_slug: str) -> Response:
         item["ai_lab_url"] = url_for("web.ai_lab", tab="personnage", person=item["query"])
         if item.get("person_slug"):
             item["person_url"] = url_for("web.person_detail", person_slug=item["person_slug"])
+
+    return jsonify({
+        "success": True,
+        "suggestions": suggestions,
+        "count": len(suggestions),
+    })
+
+
+@web.route("/persons/<person_slug>/discover-events", methods=["POST"])
+@editor_required
+def person_discover_events(person_slug: str) -> Response:
+    """Use AI to discover other real historical events involving this person (persisted in entity_suggestion)."""
+    from .db import get_db
+    from .services.ai_service import chat_completion, load_settings, resolve_provider
+    from .services.person_service import get_person
+    from .services.relation_service import (
+        get_entity_event_suggestions,
+        get_person_events,
+        parse_discovered_events,
+        save_entity_suggestions,
+    )
+
+    conn = get_db()
+    person = get_person(conn, person_slug)
+    if person is None:
+        return jsonify({"success": False, "error": "Personnage introuvable."}), 404
+
+    provider = resolve_provider()
+    settings = load_settings(provider)
+    api_key = settings.get("api_key", "")
+    if not api_key:
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
+
+    model = (request.form.get("model") or "").strip() or settings.get("model", "gpt-4.1-mini")
+    related = get_person_events(conn, person["person_id"])
+    all_events = [
+        dict(r) for r in conn.execute(
+            "SELECT event_id, event_name, event_slug, event_year FROM dim_event ORDER BY event_name ASC"
+        ).fetchall()
+    ]
+    existing_suggestions = get_entity_event_suggestions(
+        conn, "person", person["person_id"], related, all_events
+    )
+
+    exclude_names = [e["event_name"] for e in related] + [s["name"] for s in existing_suggestions]
+    extra_exclude = (request.form.get("exclude") or "").strip()
+    if extra_exclude:
+        exclude_names.extend(x.strip() for x in extra_exclude.split("||") if x.strip())
+
+    years_hint = ""
+    if person.get("birth_year") or person.get("death_year"):
+        years_hint = f" ({person.get('birth_year') or '?'}–{person.get('death_year') or '?'})"
+
+    exclude_block = ""
+    if exclude_names:
+        exclude_block = (
+            "\nN'inclus PAS ces événements déjà présents ou déjà proposés :\n- "
+            + "\n- ".join(exclude_names[:60])
+            + "\n"
+        )
+
+    prompt = (
+        f"Liste entre 6 et 10 événements historiques réels, précis et vérifiables auxquels a participé "
+        f"ou qu'a déclenchés {person['person_name']}{years_hint} (batailles, traités, fondations, expéditions, "
+        f"missions diplomatiques, crises politiques, découvertes, réformes, etc.).\n"
+        f"{exclude_block}\n"
+        f"Format STRICT : UNE ligne par événement, sans titre, sans numérotation, sans commentaire :\n"
+        f"Nom exact de l'événement | Lieu (Ville, Pays) | Année | Courte description en français (1 phrase courte)\n"
+        f"Si tu n'en connais aucun autre réel, réponds simplement : AUCUN"
+    )
+
+    budget = 4000 if provider == "openrouter" else 1800
+    result = chat_completion(
+        api_key, model, prompt,
+        provider=provider, max_tokens=budget, temperature=0.3, lab_step=True,
+    )
+    if not result.get("success"):
+        return jsonify({"success": False, "error": result.get("error", "Erreur IA.")})
+
+    reply = (result.get("reply") or "").strip()
+    suggestions = [] if reply.upper() == "AUCUN" else parse_discovered_events(reply, related, all_events)
+    suggestions = save_entity_suggestions(conn, "person", person["person_id"], "event", suggestions)
+    for item in suggestions:
+        item["ai_lab_url"] = url_for("web.ai_lab", tab="evenement", event=item["query"])
+        if item.get("event_slug"):
+            item["event_url"] = url_for("web.event_detail", event_slug=item["event_slug"])
 
     return jsonify({
         "success": True,

@@ -1410,3 +1410,266 @@ def get_entity_person_suggestions(
             "person_name": matched["person_name"] if matched else None,
         })
     return items
+
+
+# ---------------------------------------------------------------------------
+# Person <-> Event (for non-architect historical figures like governors, etc.)
+# ---------------------------------------------------------------------------
+
+_ARCHITECT_PROFILE_KEYWORDS = (
+    "architecte", "architect", "ingenieur", "engineer", "sculpteur", "sculptor",
+    "urbaniste", "paysagiste", "maitre d oeuvre", "maitre doeuvre", "cabinet d architecture",
+    "agence d architecture", "architectural",
+)
+
+
+def is_monument_creator(person: dict[str, Any], related_monuments: list[dict[str, Any]] | None = None) -> bool:
+    """Return True if this person is an architect/engineer/sculptor whose achievements are monuments."""
+    if related_monuments:
+        return True
+    profile = _norm(" ".join(filter(None, (person.get("summary"), person.get("biography")))))
+    return any(kw in profile for kw in _ARCHITECT_PROFILE_KEYWORDS)
+
+
+def get_person_events(conn: Any, person_id: int) -> list[dict[str, Any]]:
+    """Return events linked to a person via entity_relation (person -> event), with primary photo."""
+    rows = conn.execute(
+        """SELECT r.relation_id, r.relation_type, r.role_detail, r.source,
+                  e.event_id, e.event_name, e.event_slug,
+                  e.event_year, e.event_category, e.event_level,
+                  (SELECT ep.filename FROM dim_event_photo ep
+                   WHERE ep.event_id = e.event_id
+                   ORDER BY ep.is_primary DESC, ep.photo_order ASC, ep.event_photo_id ASC
+                   LIMIT 1) AS photo_filename
+           FROM entity_relation r
+           JOIN dim_event e ON e.event_id = r.target_id
+           WHERE r.source_type = 'person' AND r.source_id = ?
+             AND r.target_type = 'event'
+           ORDER BY e.event_year ASC NULLS LAST, e.event_name ASC""",
+        (int(person_id),),
+    ).fetchall()
+    result: list[dict[str, Any]] = []
+    for row in rows:
+        item = dict(row)
+        item["photo_path"] = (
+            f"images/events/{item['event_slug']}/{item['photo_filename']}"
+            if item.get("photo_filename") else None
+        )
+        result.append(item)
+    return result
+
+
+def _match_event_by_tokens(
+    head_text: str,
+    events: list[dict[str, Any]],
+    *,
+    item_years: set[int] | None = None,
+) -> dict[str, Any] | None:
+    """Match an achievement bullet against dim_event rows by semantic tokens + optional year."""
+    head_tokens = _semantic_tokens(head_text, include_parens=True)
+    if len(head_tokens) < 2:
+        return None
+    best: tuple[float, dict[str, Any]] | None = None
+    for ev in events or []:
+        ev_tokens = _semantic_tokens(ev.get("event_name") or "", include_parens=True)
+        if len(ev_tokens) < 2:
+            continue
+        common = head_tokens & ev_tokens
+        if len(common) < 2:
+            continue
+        if not (common - _GENERIC_BUILDING_TOKENS):
+            continue
+        ev_recall = len(common) / len(ev_tokens)
+        head_prec = len(common) / len(head_tokens)
+        year_val = ev.get("event_year")
+        year_match = bool(
+            item_years and year_val is not None
+            and any(abs(int(year_val) - y) <= 1 for y in item_years)
+        )
+        if ev_recall >= 0.7 or (len(common) >= 2 and head_prec >= 0.65) or (len(common) >= 2 and year_match):
+            score = ev_recall + head_prec + (len(common) * 0.15) + (0.5 if year_match else 0.0)
+            if best is None or score > best[0]:
+                best = (score, ev)
+    return best[1] if best else None
+
+
+def parse_achievements_event_items(
+    text: str,
+    related_events: list[dict[str, Any]],
+    all_events: list[dict[str, Any]],
+    url_builder: Any,
+) -> list[dict[str, Any]]:
+    """Split achievements text into bullet items, linking DB events and preparing AI Lab event queries."""
+    from markupsafe import Markup, escape
+
+    if not text or not text.strip():
+        return []
+
+    raw_items: list[str] = []
+    for block in text.splitlines():
+        block = block.strip()
+        if not block:
+            continue
+        chunks = re.split(r"(?:^|(?<=[.!?)]\s))[•\-–\*]\s+", block)
+        for chunk in chunks:
+            cleaned = re.sub(r"^(?:[•\-–\*]\s+|\d+\.\s+)", "", chunk).strip()
+            if cleaned:
+                raw_items.append(cleaned)
+
+    candidate_events: list[dict[str, Any]] = []
+    seen_slugs: set[str] = set()
+    for ev in list(related_events or []) + list(all_events or []):
+        slug = ev.get("event_slug")
+        if slug and slug not in seen_slugs:
+            seen_slugs.add(slug)
+            candidate_events.append(ev)
+
+    items: list[dict[str, Any]] = []
+    for item_text in raw_items:
+        head_part = re.split(r"\s*:\s*", item_text, maxsplit=1)[0]
+        item_years = {int(y) for y in re.findall(r"\b(1\d{3}|20\d{2})\b", head_part)}
+        matched_ev = (
+            _match_event_by_tokens(head_part, related_events or [], item_years=item_years)
+            or _match_event_by_tokens(head_part, candidate_events, item_years=item_years)
+        )
+        if matched_ev and matched_ev.get("event_slug"):
+            title_match = re.match(r"^([^,:]+?)(?=\s*(?:,|\(\s*\d{4}|:|$))", item_text)
+            link_label = title_match.group(1).strip() if title_match else head_part.strip()
+            rest = item_text[len(link_label):]
+            href = url_builder(matched_ev["event_slug"])
+            linked = Markup(
+                '<a href="{href}" target="_blank" rel="noopener" style="text-decoration:underline;font-weight:600;">{label} ↗</a>{rest}'
+            ).format(href=href, label=link_label, rest=rest)
+            items.append({
+                "text": item_text,
+                "html": linked,
+                "in_db": True,
+                "ai_query": "",
+            })
+        else:
+            # Keep year in event query so AI generates the exact historical event
+            ai_query = head_part.strip().rstrip(".,;–—- ")[:140]
+            items.append({
+                "text": item_text,
+                "html": escape(item_text),
+                "in_db": False,
+                "ai_query": ai_query,
+            })
+    return items
+
+
+def parse_discovered_events(
+    raw_reply: str,
+    related_events: list[dict[str, Any]],
+    all_events: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Parse AI pipe-separated event suggestions and cross-check against dim_event."""
+    if not raw_reply:
+        return []
+
+    related_ids = {e["event_id"] for e in (related_events or []) if e.get("event_id")}
+    results: list[dict[str, Any]] = []
+    seen_names: set[str] = set()
+
+    for line in raw_reply.splitlines():
+        line = re.sub(r"^\s*(?:[-•*]|\d+[.)])\s*", "", line).strip()
+        if not line or "|" not in line:
+            continue
+        parts = [p.strip() for p in line.split("|")]
+        name = parts[0].strip("*_ \"'")
+        if not name or len(name) < 3 or name.casefold() in ("nom de l'événement", "événement", "nom"):
+            continue
+        key = _norm(name)
+        if not key or key in seen_names:
+            continue
+        seen_names.add(key)
+
+        location = parts[1] if len(parts) > 1 else ""
+        year = parts[2] if len(parts) > 2 else ""
+        description = parts[3] if len(parts) > 3 else ""
+
+        if location.upper() == "AUCUN":
+            location = ""
+        if year.upper() == "AUCUN":
+            year = ""
+        if description.upper() == "AUCUN":
+            description = ""
+
+        item_years = {int(y) for y in re.findall(r"\b(1\d{3}|20\d{2})\b", year)}
+        matched = None
+        for ev in all_events or []:
+            if _norm(ev.get("event_name")) == key:
+                matched = ev
+                break
+        if matched is None:
+            matched = _match_event_by_tokens(name, all_events or [], item_years=item_years)
+
+        if matched and matched.get("event_id") in related_ids:
+            continue
+
+        query = f"{name} ({year})" if year else name
+        results.append({
+            "name": name,
+            "location": location,
+            "year": year,
+            "role": "Événement",
+            "relation_type": "participant",
+            "description": description,
+            "query": query[:140],
+            "in_db": matched is not None,
+            "event_id": matched["event_id"] if matched else None,
+            "event_slug": matched["event_slug"] if matched else None,
+            "event_name": matched["event_name"] if matched else None,
+        })
+    return results
+
+
+def get_entity_event_suggestions(
+    conn: Any,
+    source_type: str,
+    source_id: int,
+    related_events: list[dict[str, Any]],
+    all_events: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Load persisted event suggestions for an entity, marking ones already in DB or linked."""
+    rows = conn.execute(
+        """SELECT suggestion_id, name, name_norm, location, year_text, role_label, relation_type, description
+           FROM entity_suggestion
+           WHERE source_type = ? AND source_id = ? AND target_type = 'event'
+           ORDER BY suggestion_id ASC""",
+        (source_type, int(source_id)),
+    ).fetchall()
+    if not rows:
+        return []
+
+    related_ids = {e["event_id"] for e in (related_events or []) if e.get("event_id")}
+    items: list[dict[str, Any]] = []
+    for r in rows:
+        name = r["name"]
+        year = r["year_text"] or ""
+        item_years = {int(y) for y in re.findall(r"\b(1\d{3}|20\d{2})\b", year)}
+        matched = None
+        for ev in all_events or []:
+            if _norm(ev.get("event_name")) == r["name_norm"]:
+                matched = ev
+                break
+        if matched is None:
+            matched = _match_event_by_tokens(name, all_events or [], item_years=item_years)
+        is_linked = bool(matched and matched.get("event_id") in related_ids)
+        query = f"{name} ({year})" if year else name
+        items.append({
+            "suggestion_id": r["suggestion_id"],
+            "name": name,
+            "location": r["location"] or "",
+            "year": year,
+            "role": r["role_label"] or "",
+            "relation_type": r["relation_type"] or "participant",
+            "description": r["description"] or "",
+            "query": query[:140],
+            "in_db": matched is not None,
+            "linked": is_linked,
+            "event_id": matched["event_id"] if matched else None,
+            "event_slug": matched["event_slug"] if matched else None,
+            "event_name": matched["event_name"] if matched else None,
+        })
+    return items
