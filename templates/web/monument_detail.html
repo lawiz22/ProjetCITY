@@ -158,13 +158,13 @@
             {% for p in related_persons %}
             <div class="event-location-item" style="display:flex;align-items:center;gap:.75rem;padding:.6rem .75rem;border-radius:10px;border:1px solid rgba(15,23,42,.08);background:rgba(255,255,255,.75);">
                 {% if p.photo_path %}
-                <a href="{{ url_for('web.person_detail', person_slug=p.person_slug) }}" style="flex-shrink:0;">
+                <a href="{{ url_for('web.person_detail', person_slug=p.person_slug) }}" target="_blank" rel="noopener" style="flex-shrink:0;" title="Ouvrir le personnage dans un nouvel onglet">
                     <img src="{{ url_for('static', filename=p.photo_path|thumb_url) }}" alt="{{ p.person_name }}" style="width:52px;height:52px;object-fit:cover;border-radius:50%;display:block;">
                 </a>
                 {% endif %}
                 <div style="min-width:0;flex:1;">
-                    <a href="{{ url_for('web.person_detail', person_slug=p.person_slug) }}" style="font-weight:700;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                        {{ p.person_name }}
+                    <a href="{{ url_for('web.person_detail', person_slug=p.person_slug) }}" target="_blank" rel="noopener" style="font-weight:700;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="Ouvrir dans un nouvel onglet">
+                        {{ p.person_name }} ↗
                     </a>
                     <div style="font-size:.82rem;opacity:.8;margin-top:.15rem;">
                         <span>{{ p.relation_emoji }} {{ p.relation_label }}</span>

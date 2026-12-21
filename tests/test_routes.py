@@ -529,6 +529,32 @@ class TestEntityRelations:
         assert _infer_relation_type("Frédéric Auguste Bartholdi (sculpteur)", "") == "sculptor"
         assert _infer_relation_type("Frederick Law Olmsted", _norm("Architecte paysagiste américain")) == "landscape_architect"
 
+    def test_monument_text_consulting_engineer_and_linkify(self):
+        from app.services.relation_service import (
+            _infer_relation_type,
+            _norm,
+            _person_matches_monument_text,
+            linkify_monument_mentions,
+        )
+
+        mon_text = _norm(
+            "The Equitable Life Assurance Building at 120 Broadway in Manhattan. "
+            "Arthur Gilman and Edward H. Kendall designed the building, with George B. Post as a consulting engineer."
+        )
+        post_corpus = _norm("George Browne Post est un architecte américain majeur.")
+        snippet = _person_matches_monument_text("George Browne Post", mon_text, post_corpus)
+        assert snippet is not None
+        assert _infer_relation_type("Arthur Gilman, Edward H. Kendall", post_corpus, local_context_norm=snippet) == "engineer"
+
+        rendered = str(linkify_monument_mentions(
+            "- Equitable Life Building, New York (1870) : premier immeuble de bureaux.",
+            [{"monument_name": "Equitable Life Assurance Building", "monument_slug": "equitable-life-assurance-building"}],
+            lambda slug: f"/monuments/{slug}",
+        ))
+        assert 'href="/monuments/equitable-life-assurance-building"' in rendered
+        assert 'target="_blank"' in rendered
+        assert "Equitable Life Building ↗</a>" in rendered
+
     def test_monument_import_preserves_photo_and_skips_generic(self, client, db_conn, monkeypatch, tmp_path):
         from io import BytesIO
         from unittest.mock import Mock

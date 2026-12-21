@@ -60,6 +60,31 @@ def _word_match(needle: str, haystack: str) -> bool:
     return bool(re.search(rf"(?:^|\s){re.escape(needle)}(?:\s|$)", haystack))
 
 
+def _find_person_name_match(person_name: str, text_norm: str) -> re.Match[str] | None:
+    """Find a high-confidence mention of person_name (full name, first+last, or first+initial+last) in text_norm."""
+    if not text_norm:
+        return None
+    name_norm = _norm(_strip_parens(person_name))
+    parts = [p for p in name_norm.split() if p]
+    if len(parts) < 2:
+        return None
+
+    first, last = parts[0], parts[-1]
+    if last in _COMMON_SURNAMES_SKIP or len(last) < 3:
+        return None
+
+    candidates = [name_norm]
+    if len(parts) >= 3:
+        candidates.append(f"{first} {parts[1][0]} {last}")
+        candidates.append(f"{first} {last}")
+
+    for cand in candidates:
+        m = re.search(rf"(?:^|\s)({re.escape(cand)})(?:\s|$)", text_norm)
+        if m:
+            return m
+    return None
+
+
 def _person_matches_architect_field(
     person_name: str,
     architect_field: str,
@@ -71,30 +96,18 @@ def _person_matches_architect_field(
     if not arch_norm:
         return False
 
+    if _find_person_name_match(person_name, arch_norm):
+        return True
+
     name_norm = _norm(_strip_parens(person_name))
     parts = [p for p in name_norm.split() if p]
     if len(parts) < 2:
         return False
-
-    # 1. Exact full name match inside architect field (e.g. "george browne post")
-    if _word_match(name_norm, arch_norm):
-        return True
-
     first, last = parts[0], parts[-1]
     if last in _COMMON_SURNAMES_SKIP or len(last) < 3:
         return False
 
-    # 2. First + optional middle initial(s) + Last (e.g. "George B. Post" or "George Post" for "George Browne Post")
-    if len(parts) >= 3:
-        middle_initials = "".join(p[0] for p in parts[1:-1] if p)
-        # "george post"
-        if _word_match(f"{first} {last}", arch_norm):
-            return True
-        # "george b post" (initial of first middle name)
-        if middle_initials and _word_match(f"{first} {middle_initials[0]} {last}", arch_norm):
-            return True
-
-    # 3. Initial + Last (e.g. "G. B. Post" or "G. Post") confirmed by monument mention or creator profile
+    # Initial + Last (e.g. "G. B. Post" or "G. Post") confirmed by monument mention or creator profile
     if _word_match(f"{first[0]} {last}", arch_norm) or (
         len(parts) >= 3 and _word_match(f"{first[0]} {parts[1][0]} {last}", arch_norm)
     ):
@@ -104,13 +117,33 @@ def _person_matches_architect_field(
         ):
             return True
 
-    # 4. Surname appears in firm/architect string (e.g. "Post & Sons", "Eiffel") AND person's profile names the monument
+    # Surname appears in firm/architect string (e.g. "Post & Sons", "Eiffel") AND person's profile names the monument
     if len(last) >= 4 and _word_match(last, arch_norm):
         mon_clean = _norm(_strip_parens(monument_name))
         if len(mon_clean) >= 6 and _word_match(mon_clean, person_corpus_norm):
             return True
 
     return False
+
+
+def _person_matches_monument_text(
+    person_name: str,
+    monument_text_norm: str,
+    person_corpus_norm: str,
+) -> str | None:
+    """Return the local context snippet if a creator is named in a monument's summary/description/history."""
+    if not monument_text_norm:
+        return None
+    m = _find_person_name_match(person_name, monument_text_norm)
+    if not m:
+        return None
+    start = max(0, m.start() - 80)
+    end = min(len(monument_text_norm), m.end() + 80)
+    snippet = monument_text_norm[start:end]
+    # Confirm either the person is a creator OR the local context uses a creator/construction role word
+    if any(kw in snippet for kw in _CREATOR_KEYWORDS) or any(kw in person_corpus_norm for kw in _CREATOR_KEYWORDS):
+        return snippet
+    return None
 
 
 def _person_mentions_monument_as_creator(
@@ -131,10 +164,15 @@ def _person_mentions_monument_as_creator(
     return _word_match(mon_clean, person_achievements_norm)
 
 
-def _infer_relation_type(architect_field: str | None, person_corpus_norm: str) -> str:
-    """Infer the most specific creator role from monument.architect and person's profile."""
+def _infer_relation_type(
+    architect_field: str | None,
+    person_corpus_norm: str,
+    *,
+    local_context_norm: str = "",
+) -> str:
+    """Infer the most specific creator role from local context, monument.architect, and person's profile."""
     arch_norm = _norm(architect_field)
-    for text in (arch_norm, person_corpus_norm):
+    for text in (local_context_norm, arch_norm, person_corpus_norm):
         if not text:
             continue
         if "paysagiste" in text or "landscape" in text:
@@ -143,10 +181,10 @@ def _infer_relation_type(architect_field: str | None, person_corpus_norm: str) -
             return "sculptor"
         if "restaurateur" in text or "restoration" in text:
             return "restorer"
-        if "architecte" in text or "architect" in text:
-            return "architect"
         if "ingenieur" in text or "engineer" in text:
             return "engineer"
+        if "architecte" in text or "architect" in text:
+            return "architect"
         if "constructeur" in text or "batisseur" in text or "builder" in text:
             return "builder"
         if "commanditaire" in text or "mecene" in text or "patron" in text:
@@ -309,12 +347,12 @@ def auto_link_person_monuments(
 
     if monument_id is not None:
         monuments = conn.execute(
-            "SELECT monument_id, monument_name, architect FROM dim_monument WHERE monument_id = ?",
+            "SELECT monument_id, monument_name, architect, summary, description, history FROM dim_monument WHERE monument_id = ?",
             (int(monument_id),),
         ).fetchall()
     else:
         monuments = conn.execute(
-            "SELECT monument_id, monument_name, architect FROM dim_monument"
+            "SELECT monument_id, monument_name, architect, summary, description, history FROM dim_monument"
         ).fetchall()
 
     if not persons or not monuments:
@@ -335,14 +373,21 @@ def auto_link_person_monuments(
         m_id = m["monument_id"]
         m_name = m["monument_name"] or ""
         m_arch = m["architect"] or ""
+        m_text = _norm(" ".join(filter(None, (m["summary"], m["description"], m["history"]))))
         for p_id, p_name, p_corpus, p_ach_sum in prepared_persons:
+            local_ctx = ""
             is_match = _person_matches_architect_field(p_name, m_arch, p_corpus, m_name)
+            if not is_match:
+                ctx = _person_matches_monument_text(p_name, m_text, p_corpus)
+                if ctx:
+                    is_match = True
+                    local_ctx = ctx
             if not is_match:
                 is_match = _person_mentions_monument_as_creator(p_corpus, p_ach_sum, m_name, m_arch)
             if not is_match:
                 continue
             matched += 1
-            rel_type = _infer_relation_type(m_arch, p_corpus)
+            rel_type = _infer_relation_type(m_arch, p_corpus, local_context_norm=local_ctx)
             res = add_relation(
                 conn, "person", p_id, "monument", m_id, rel_type,
                 source="auto",
@@ -360,3 +405,64 @@ def auto_link_person_monuments(
     if created:
         conn.commit()
     return {"created": created, "matched": matched, "pairs": pairs}
+
+
+def linkify_monument_mentions(text: str, monuments: list[dict[str, Any]], url_builder: Any) -> Any:
+    """Safely turn mentions of associated monuments in plain text into links opening in a new tab."""
+    from markupsafe import Markup, escape
+
+    if not text or not monuments:
+        return escape(text or "")
+
+    # Build candidate phrases (longest first) for each linked monument
+    phrases: list[tuple[str, str]] = []
+    seen_phrases: set[str] = set()
+    for m in monuments:
+        name = (m.get("monument_name") or "").strip()
+        slug = m.get("monument_slug") or ""
+        if not name or not slug:
+            continue
+        url = url_builder(slug)
+        variants = [_strip_parens(name)]
+        # Also include parenthetical alternate name if present (e.g. "Pulitzer Building")
+        for paren in re.findall(r"\(([^)]+)\)", name):
+            paren = paren.strip()
+            if len(paren) >= 6:
+                variants.append(paren)
+        # Also include shortened variant dropping a middle word like "Assurance" ("Equitable Life Building")
+        words = _strip_parens(name).split()
+        if len(words) >= 4:
+            variants.append(f"{words[0]} {words[1]} {words[-1]}")
+        for v in variants:
+            v = v.strip()
+            key = v.casefold()
+            if len(v) >= 6 and key not in seen_phrases:
+                seen_phrases.add(key)
+                phrases.append((v, url))
+
+    if not phrases:
+        return escape(text)
+
+    phrases.sort(key=lambda pair: len(pair[0]), reverse=True)
+    url_by_key = {p.casefold(): u for p, u in phrases}
+    pattern = re.compile(
+        r"(?<!\w)(" + "|".join(re.escape(p) for p, _ in phrases) + r")(?!\w)",
+        re.IGNORECASE,
+    )
+
+    parts: list[Any] = []
+    last = 0
+    for match in pattern.finditer(text):
+        if match.start() > last:
+            parts.append(escape(text[last:match.start()]))
+        matched_text = match.group(1)
+        href = url_by_key[matched_text.casefold()]
+        parts.append(
+            Markup('<a href="{href}" target="_blank" rel="noopener" style="text-decoration:underline;font-weight:600;">{label} ↗</a>').format(
+                href=href, label=matched_text,
+            )
+        )
+        last = match.end()
+    if last < len(text):
+        parts.append(escape(text[last:]))
+    return Markup("").join(parts)

@@ -7630,7 +7630,11 @@ def person_detail(person_slug: str) -> str:
     from .db import get_db
     from .services.person_service import get_person, CATEGORY_LABELS, CATEGORY_EMOJIS
     from .services.city_photos import count_missing_photos
-    from .services.relation_service import get_person_monuments, PERSON_MONUMENT_RELATIONS
+    from .services.relation_service import (
+        get_person_monuments,
+        linkify_monument_mentions,
+        PERSON_MONUMENT_RELATIONS,
+    )
 
     conn = get_db()
     person = get_person(conn, person_slug)
@@ -7653,6 +7657,9 @@ def person_detail(person_slug: str) -> str:
         related_monuments=related_monuments,
         all_monuments=all_monuments,
         person_monument_relations=PERSON_MONUMENT_RELATIONS,
+        linkify_monuments=lambda text: linkify_monument_mentions(
+            text, related_monuments, lambda slug: url_for("web.monument_detail", monument_slug=slug)
+        ),
     )
 
 
