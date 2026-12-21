@@ -640,6 +640,16 @@ def parse_discovered_monuments(
         role_raw = parts[3] if len(parts) > 3 else ""
         description = parts[4] if len(parts) > 4 else ""
 
+        # Skip uncertain/placeholder AI rows where fields say AUCUN
+        if location.upper() == "AUCUN":
+            continue
+        if year.upper() == "AUCUN":
+            year = ""
+        if role_raw.upper() == "AUCUN":
+            role_raw = ""
+        if description.upper() == "AUCUN":
+            description = ""
+
         # Check if monument already exists in DB (exact normalized name or bilingual token match)
         matched = None
         for m in all_monuments or []:

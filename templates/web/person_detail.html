@@ -91,10 +91,10 @@
 
     {% if person.achievements %}
     <section class="panel" id="person-achievements-panel">
-        <div class="panel-head">
-            <h2>🏆 Réalisations</h2>
+        <div class="panel-head" style="display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap;">
+            <h2 style="margin:0;">🏆 Réalisations</h2>
             {% if current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
-            <button type="button" class="event-search-web-btn person-discover-monuments-btn" data-target-box="person-achievements-discover-results" title="Utiliser l'IA pour découvrir d'autres monuments conçus par {{ person.person_name }}">🔍 Trouver d'autres monuments (IA)</button>
+            <button type="button" class="event-search-web-btn person-discover-monuments-btn" data-target-box="person-achievements-discover-results" title="Utiliser l'IA pour découvrir d'autres monuments conçus par {{ person.person_name }}" style="width:auto;flex:0 0 auto;padding:.22rem .65rem;font-size:.78rem;line-height:1.2;white-space:nowrap;">🔍 Autres (IA)</button>
             {% endif %}
         </div>
         <div class="options-body event-text-body">
@@ -143,7 +143,7 @@
             <span>{{ related_monuments|length }} monument{% if related_monuments|length != 1 %}s{% endif %}</span>
         </div>
         {% if current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
-        <button type="button" class="event-search-web-btn person-discover-monuments-btn" data-target-box="person-discover-results" title="Utiliser l'IA pour découvrir d'autres monuments conçus par {{ person.person_name }}">🔍 Trouver d'autres monuments (IA)</button>
+        <button type="button" class="event-search-web-btn person-discover-monuments-btn" data-target-box="person-discover-results" title="Utiliser l'IA pour découvrir d'autres monuments conçus par {{ person.person_name }}" style="width:auto;flex:0 0 auto;padding:.22rem .65rem;font-size:.78rem;line-height:1.2;white-space:nowrap;">🔍 Autres (IA)</button>
         {% endif %}
     </div>
     <div class="options-body">
@@ -223,7 +223,7 @@
                 discoverBtn.addEventListener('click', function() {
                     var discoverBox = document.getElementById(discoverBtn.dataset.targetBox || 'person-discover-results');
                     if (!discoverBox) return;
-                    discoverBtns.forEach(function(b) { b.disabled = true; b.textContent = '⏳ Recherche IA…'; });
+                    discoverBtns.forEach(function(b) { b.disabled = true; b.textContent = '⏳ IA…'; });
                     discoverBox.style.display = '';
                     var fd = new FormData();
                     if (window.ProjetCityAI && typeof window.ProjetCityAI.append === 'function') {
@@ -235,7 +235,7 @@
                     fetch('{{ url_for("web.person_discover_monuments", person_slug=person.person_slug) }}', { method: 'POST', body: fd })
                         .then(function(r) { return r.json(); })
                         .then(function(d) {
-                            discoverBtns.forEach(function(b) { b.disabled = false; b.textContent = '🔄 Trouver encore d\'autres monuments (IA)'; });
+                            discoverBtns.forEach(function(b) { b.disabled = false; b.textContent = '🔄 Encore (IA)'; });
                             if (!d.success) {
                                 discoverBox.innerHTML = '<p style="color:#c0392b;margin:0;">❌ ' + escHtml(d.error || 'Erreur IA') + '</p>';
                                 return;
@@ -286,7 +286,7 @@
                             });
                         })
                         .catch(function(err) {
-                            discoverBtns.forEach(function(b) { b.disabled = false; b.textContent = '🔍 Trouver d\'autres monuments (IA)'; });
+                            discoverBtns.forEach(function(b) { b.disabled = false; b.textContent = '🔍 Autres (IA)'; });
                             discoverBox.innerHTML = '<p style="color:#c0392b;margin:0;">❌ Erreur réseau : ' + escHtml(err.message) + '</p>';
                         });
                 });
