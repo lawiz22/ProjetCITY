@@ -771,13 +771,26 @@ def run_migrations(config: Mapping[str, Any]) -> None:
         conn.commit()
 
         # First automatic pass: link existing persons (architects/engineers/...) with existing monuments once
-        cur.execute("SELECT 1 FROM entity_relation LIMIT 1")
+        cur.execute("SELECT 1 FROM entity_relation WHERE source_type = 'person' AND target_type = 'monument' LIMIT 1")
         if cur.fetchone() is None:
             try:
                 from .services.relation_service import auto_link_person_monuments
                 wrapper = PostgresConnectionWrapper(database_url)
                 try:
                     auto_link_person_monuments(wrapper)
+                finally:
+                    wrapper.close()
+            except Exception:
+                pass
+
+        # First automatic pass: link existing monuments with cities, regions, and countries once
+        cur.execute("SELECT 1 FROM entity_relation WHERE source_type = 'monument' AND relation_type = 'located_in' LIMIT 1")
+        if cur.fetchone() is None:
+            try:
+                from .services.relation_service import auto_link_monument_locations
+                wrapper = PostgresConnectionWrapper(database_url)
+                try:
+                    auto_link_monument_locations(wrapper)
                 finally:
                     wrapper.close()
             except Exception:

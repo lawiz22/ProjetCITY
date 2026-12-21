@@ -655,6 +655,20 @@ class TestEntityRelations:
         assert out[1]["in_db"] is False
         assert out[1]["query"] == "Prudential Building, Newark, États-Unis"
 
+    def test_monument_location_normalization_and_source_parsing(self):
+        from app.services.relation_service import _norm_city, _norm_country, _parse_source_locations
+
+        assert _norm_country("United States") == _norm_country("États-Unis")
+        assert _norm_country("USA") == _norm_country("États-Unis")
+        assert _norm_country("Austria") == _norm_country("Autriche")
+        assert _norm_city("New York City") == _norm_city("New York")
+        assert _norm_city("Vienna") == _norm_city("Vienne")
+        assert _norm_city("Quebec City") == _norm_city("Québec")
+        locs = _parse_source_locations(
+            "MONUMENT_NAME = \"Test\"\n=== LIEUX ===\nNew York City, New York, United States, primary\n"
+        )
+        assert locs == [{"city_name": "New York City", "region": "New York", "country": "United States"}]
+
     def test_monument_import_preserves_photo_and_skips_generic(self, client, db_conn, monkeypatch, tmp_path):
         from io import BytesIO
         from unittest.mock import Mock

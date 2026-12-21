@@ -3,6 +3,7 @@
 {% block hero_bar %}{% endblock %}
 {% from 'web/_refetch_photos.html' import refetch_button, refetch_script %}
 {% from 'web/_regen_panel.html' import ai_regen_panel %}
+{% from 'web/_geo_monuments_panel.html' import geo_monuments_panel %}
 
 {% block content %}
 <section class="city-sticky-header">
@@ -16,6 +17,7 @@
             <a href="#region-photos">Photos</a>
             <a href="#region-annotations">Annotations</a>
             <a href="#region-timeline">Timeline</a>
+            {% if region_monuments %}<a href="#region-monuments">Monuments</a>{% endif %}
             <a href="#region-fiche">Fiche</a>
             {{ self.panels_toggle() }}
         </nav>
@@ -444,6 +446,9 @@
     </div>
 </section>
 {% endif %}
+
+<!-- Monuments linked to this region -->
+{{ geo_monuments_panel('region-monuments', 'Monuments de la région', 'region', region.region_id, region_monuments, monument_category_emojis, all_monuments_for_link, current_user, show_city=True) }}
 
 {% if fiche %}
 <section class="panel fiche-panel" id="region-fiche">

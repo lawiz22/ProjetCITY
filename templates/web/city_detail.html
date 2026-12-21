@@ -2,6 +2,7 @@
 {% block body_class %}detail-page geo-detail{% endblock %}
 {% block hero_bar %}{% endblock %}
 {% from 'web/_refetch_photos.html' import refetch_button, refetch_script %}
+{% from 'web/_geo_monuments_panel.html' import geo_monuments_panel %}
 {% from 'web/_regen_panel.html' import ai_regen_panel %}
 {% from 'web/_ai_provider_picker.html' import ai_provider_picker %}
 
@@ -602,27 +603,7 @@
 {% endif %}
 
 <!-- Monuments linked to this city -->
-{% if city_monuments %}
-<section class="panel" id="city-monuments">
-    <div class="panel-head">
-        <h2>🏛️ Monuments et bâtiments liés</h2>
-        <span>{{ city_monuments|length }} monument{% if city_monuments|length != 1 %}s{% endif %}</span>
-    </div>
-    <div class="options-body">
-        <div class="city-events-list">
-            {% for m in city_monuments %}
-            <a href="{{ url_for('web.monument_detail', monument_slug=m.monument_slug) }}" class="city-event-item">
-                <span class="city-event-year">{{ m.construction_year or '?' }}{% if m.demolition_year %} – {{ m.demolition_year }}{% endif %}</span>
-                <span class="city-event-cat">{{ monument_category_emojis.get(m.monument_category, '📌') }}</span>
-                <span class="city-event-name">{{ m.monument_name }}</span>
-                <span class="city-event-role role-{{ m.role }}">{{ m.role }}</span>
-                {% if m.monument_level == 1 %}<span class="event-level-major">⭐</span>{% endif %}
-            </a>
-            {% endfor %}
-        </div>
-    </div>
-</section>
-{% endif %}
+{{ geo_monuments_panel('city-monuments', 'Monuments de la ville', 'city', city.city_id, city_monuments, monument_category_emojis, all_monuments_for_link, current_user) }}
 
 {% if fiche %}
 <section class="panel fiche-panel" id="city-fiche">

@@ -1,0 +1,84 @@
+{# Reusable 2-column Monuments panel for City, Region, and Country detail pages #}
+{% macro geo_monuments_panel(section_id, title, target_type, target_id, monuments, monument_category_emojis, all_monuments_for_link, current_user, show_city=False, show_region=False) %}
+{% set is_editor = current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
+{% if monuments or is_editor %}
+<section class="panel" id="{{ section_id }}">
+    <div class="panel-head">
+        <div>
+            <h2>🏛️ {{ title }}</h2>
+            <span>{{ monuments|length }} monument{% if monuments|length != 1 %}s{% endif %}</span>
+        </div>
+    </div>
+    <div class="options-body">
+        {% if monuments %}
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem;">
+            {% for m in monuments %}
+            <div style="display:flex;align-items:center;gap:.75rem;padding:.6rem .75rem;border-radius:10px;border:1px solid rgba(15,23,42,.08);background:rgba(255,255,255,.75);">
+                {% if m.photo_path %}
+                <a href="{{ url_for('web.monument_detail', monument_slug=m.monument_slug) }}" target="_blank" rel="noopener" style="flex-shrink:0;" title="Ouvrir le monument dans un nouvel onglet">
+                    <img src="{{ url_for('static', filename=m.photo_path|thumb_url) }}" alt="{{ m.monument_name }}" style="width:52px;height:52px;object-fit:cover;border-radius:8px;display:block;">
+                </a>
+                {% endif %}
+                <div style="min-width:0;flex:1;">
+                    <a href="{{ url_for('web.monument_detail', monument_slug=m.monument_slug) }}" target="_blank" rel="noopener" style="font-weight:700;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="Ouvrir dans un nouvel onglet">
+                        {{ monument_category_emojis.get(m.monument_category, '🏛️') }} {{ m.monument_name }} ↗
+                    </a>
+                    <div style="font-size:.82rem;opacity:.8;margin-top:.15rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                        {% if m.construction_year %}<span>{{ m.construction_year }}{% if m.demolition_year %}–{{ m.demolition_year }}{% endif %}</span>{% endif %}
+                        {% if show_city and m.city_name %}{% if m.construction_year %} · {% endif %}<span>📍 {{ m.city_name }}</span>{% endif %}
+                        {% if show_region and m.region_name and not (show_city and m.city_name) %}{% if m.construction_year %} · {% endif %}<span>📍 {{ m.region_name }}</span>{% endif %}
+                        {% if m.architect %}{% if m.construction_year or (show_city and m.city_name) or (show_region and m.region_name) %} · {% endif %}<span>{{ m.architect }}</span>{% endif %}
+                    </div>
+                </div>
+                {% if is_editor and m.relation_id %}
+                <button type="button" class="geo-mon-del-btn" data-rel-id="{{ m.relation_id }}" title="Retirer l'association" style="width:26px;height:26px;min-width:26px;flex:0 0 26px;padding:0;border-radius:999px;border:1px solid rgba(15,23,42,.15);background:transparent;color:inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-size:.78rem;line-height:1;">✕</button>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p style="opacity:.65;margin:0 0 .75rem;">Aucun monument associé pour l'instant.</p>
+        {% endif %}
+
+        {% if is_editor and all_monuments_for_link %}
+        <form id="{{ section_id }}-add-form" style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin-top:.85rem;padding-top:.75rem;border-top:1px solid rgba(15,23,42,.08);">
+            <input type="hidden" name="source_type" value="monument">
+            <input type="hidden" name="target_type" value="{{ target_type }}">
+            <input type="hidden" name="target_id" value="{{ target_id }}">
+            <input type="hidden" name="relation_type" value="located_in">
+            <select name="source_id" required style="min-width:220px;flex:1 1 240px;width:auto;">
+                <option value="">— Associer un monument —</option>
+                {% for mon in all_monuments_for_link %}
+                <option value="{{ mon.monument_id }}">{{ mon.monument_name }}{% if mon.construction_year %} ({{ mon.construction_year }}){% endif %}</option>
+                {% endfor %}
+            </select>
+            <button type="submit" class="secondary-button inline-button" style="width:auto;flex:0 0 auto;padding:.45rem .9rem;">➕ Associer</button>
+        </form>
+        <script>
+        (function() {
+            var panel = document.getElementById('{{ section_id }}');
+            if (!panel) return;
+            var form = document.getElementById('{{ section_id }}-add-form');
+            if (form) {
+                form.addEventListener('submit', function(e) {
+                    e.preventDefault();
+                    fetch('{{ url_for("web.relation_add") }}', { method: 'POST', body: new FormData(form) })
+                        .then(function(r) { return r.json(); })
+                        .then(function(d) { if (d.success) location.reload(); else alert(d.error || 'Erreur'); });
+                });
+            }
+            panel.querySelectorAll('.geo-mon-del-btn').forEach(function(btn) {
+                btn.addEventListener('click', function() {
+                    if (!confirm('Retirer cette association ?')) return;
+                    fetch('/relations/' + btn.dataset.relId + '/delete', { method: 'POST' })
+                        .then(function(r) { return r.json(); })
+                        .then(function(d) { if (d.success) location.reload(); });
+                });
+            });
+        })();
+        </script>
+        {% endif %}
+    </div>
+</section>
+{% endif %}
+{% endmacro %}

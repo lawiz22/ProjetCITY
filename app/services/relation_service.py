@@ -838,3 +838,419 @@ def delete_entity_suggestion(conn: Any, suggestion_id: int) -> bool:
     cur = conn.execute("DELETE FROM entity_suggestion WHERE suggestion_id = ?", (int(suggestion_id),))
     conn.commit()
     return cur.rowcount > 0
+
+
+# ---------------------------------------------------------------------------
+# Monument <-> City / Region / Country automatic & manual associations
+# ---------------------------------------------------------------------------
+
+_COUNTRY_ALIASES: dict[str, str] = {
+    "united states": "etats unis",
+    "united states of america": "etats unis",
+    "usa": "etats unis",
+    "u s a": "etats unis",
+    "us": "etats unis",
+    "etats unis d amerique": "etats unis",
+    "united kingdom": "royaume uni",
+    "uk": "royaume uni",
+    "great britain": "royaume uni",
+    "england": "royaume uni",
+    "scotland": "royaume uni",
+    "germany": "allemagne",
+    "switzerland": "suisse",
+    "austria": "autriche",
+    "belgium": "belgique",
+    "netherlands": "pays bas",
+    "the netherlands": "pays bas",
+    "italy": "italie",
+    "spain": "espagne",
+    "russia": "russie",
+    "japan": "japon",
+    "china": "chine",
+    "poland": "pologne",
+    "czech republic": "republique tcheque",
+    "czechia": "republique tcheque",
+    "slovakia": "slovaquie",
+    "croatia": "croatie",
+    "hungary": "hongrie",
+    "brazil": "bresil",
+    "mexico": "mexique",
+    "australia": "australie",
+    "india": "inde",
+    "egypt": "egypte",
+    "greece": "grece",
+    "sweden": "suede",
+    "norway": "norvege",
+    "denmark": "danemark",
+    "ireland": "irlande",
+    "turkey": "turquie",
+    "south korea": "coree du sud",
+    "argentina": "argentine",
+    "colombia": "colombie",
+    "peru": "perou",
+    "morocco": "maroc",
+    "algeria": "algerie",
+    "tunisia": "tunisie",
+    "romania": "roumanie",
+    "bulgaria": "bulgarie",
+    "finland": "finlande",
+}
+
+_CITY_ALIASES: dict[str, str] = {
+    "new york city": "new york",
+    "nyc": "new york",
+    "quebec city": "quebec",
+    "ville de quebec": "quebec",
+    "vienna": "vienne",
+    "london": "londres",
+    "brussels": "bruxelles",
+    "geneva": "geneve",
+    "warsaw": "varsovie",
+    "moscow": "moscou",
+    "peking": "beijing",
+    "pekin": "beijing",
+    "koln": "cologne",
+    "munchen": "munich",
+    "firenze": "florence",
+    "venezia": "venise",
+    "venice": "venise",
+    "napoli": "naples",
+    "milano": "milan",
+    "roma": "rome",
+    "athens": "athenes",
+    "lisbon": "lisbonne",
+    "lisboa": "lisbonne",
+    "seville": "seville",
+    "sevilla": "seville",
+    "antwerp": "anvers",
+    "the hague": "la haye",
+    "copenhagen": "copenhague",
+    "philadelphia": "philadelphie",
+    "new orleans": "la nouvelle orleans",
+    "nouvelle orleans": "la nouvelle orleans",
+    "st louis": "saint louis",
+    "st paul": "saint paul",
+    "washington d c": "washington",
+    "washington dc": "washington",
+    "st petersburg": "saint petersbourg",
+    "saint petersburg": "saint petersbourg",
+    "mexico city": "mexico",
+    "zurich": "zurich",
+}
+
+
+def _norm_country(name: str | None) -> str:
+    n = _norm(name)
+    return _COUNTRY_ALIASES.get(n, n)
+
+
+def _norm_city(name: str | None) -> str:
+    n = _norm(_strip_parens(name or ""))
+    return _CITY_ALIASES.get(n, n)
+
+
+def _norm_region(name: str | None) -> str:
+    if not name:
+        return ""
+    try:
+        from .country_regions import normalize_region_name_fr
+        name = normalize_region_name_fr(name) or name
+    except Exception:
+        pass
+    return _norm(_strip_parens(name))
+
+
+def _parse_source_locations(source_text: str | None) -> list[dict[str, str]]:
+    """Extract (city_name, region, country) tuples from a monument's === LIEUX === section."""
+    if not source_text:
+        return []
+    m = re.search(r"===\s*(?:LIEUX|LOCATIONS)\s*===\s*(.*?)(?:===|\Z)", source_text, re.IGNORECASE | re.DOTALL)
+    if not m:
+        return []
+    locs: list[dict[str, str]] = []
+    for raw in m.group(1).splitlines():
+        line = raw.strip().lstrip("-•* ").strip()
+        if not line or "," not in line:
+            continue
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) >= 3:
+            locs.append({"city_name": parts[0], "region": parts[1], "country": parts[2]})
+        elif len(parts) == 2:
+            locs.append({"city_name": "", "region": parts[0], "country": parts[1]})
+    return locs
+
+
+def auto_link_monument_locations(
+    conn: Any,
+    *,
+    monument_id: int | None = None,
+    city_id: int | None = None,
+    region_id: int | None = None,
+    country_id: int | None = None,
+) -> dict[str, int]:
+    """Automatically link monuments to their cities, regions, and countries in entity_relation
+    (and backfill NULL city_id values in dim_monument_location)."""
+    cities = conn.execute("SELECT city_id, city_name, region, country FROM dim_city").fetchall()
+    regions = conn.execute("SELECT region_id, region_name, country_name FROM dim_region").fetchall()
+    countries = conn.execute("SELECT country_id, country_name FROM dim_country").fetchall()
+
+    # Build normalized lookup indexes
+    city_by_pair: dict[tuple[str, str], dict] = {}
+    city_by_name: dict[str, list[dict]] = {}
+    city_by_id: dict[int, dict] = {}
+    for c in cities:
+        cd = dict(c)
+        city_by_id[cd["city_id"]] = cd
+        cn = _norm_city(cd["city_name"])
+        cc = _norm_country(cd["country"])
+        if cn:
+            city_by_pair[(cn, cc)] = cd
+            city_by_name.setdefault(cn, []).append(cd)
+
+    region_by_pair: dict[tuple[str, str], dict] = {}
+    region_by_name: dict[str, list[dict]] = {}
+    for r in regions:
+        rd = dict(r)
+        rn = _norm_region(rd["region_name"])
+        rc = _norm_country(rd["country_name"])
+        if rn:
+            region_by_pair[(rn, rc)] = rd
+            region_by_name.setdefault(rn, []).append(rd)
+
+    country_by_norm: dict[str, dict] = {}
+    for co in countries:
+        cod = dict(co)
+        cn = _norm_country(cod["country_name"])
+        if cn:
+            country_by_norm[cn] = cod
+
+    if monument_id is not None:
+        monuments = conn.execute(
+            "SELECT monument_id, monument_name, source_text FROM dim_monument WHERE monument_id = ?",
+            (int(monument_id),),
+        ).fetchall()
+    else:
+        monuments = conn.execute(
+            "SELECT monument_id, monument_name, source_text FROM dim_monument"
+        ).fetchall()
+
+    stats = {"city_links": 0, "region_links": 0, "country_links": 0, "backfilled_locations": 0}
+    if not monuments:
+        return stats
+
+    def _find_city(name: str, country_hint: str) -> dict | None:
+        cn = _norm_city(name)
+        if not cn:
+            return None
+        cc = _norm_country(country_hint)
+        if cc and (cn, cc) in city_by_pair:
+            return city_by_pair[(cn, cc)]
+        cands = city_by_name.get(cn) or []
+        if len(cands) == 1:
+            return cands[0]
+        return None
+
+    def _find_region(name: str, country_hint: str) -> dict | None:
+        rn = _norm_region(name)
+        if not rn:
+            return None
+        rc = _norm_country(country_hint)
+        if rc and (rn, rc) in region_by_pair:
+            return region_by_pair[(rn, rc)]
+        cands = region_by_name.get(rn) or []
+        if len(cands) == 1:
+            return cands[0]
+        return None
+
+    for m in monuments:
+        mid = m["monument_id"]
+        loc_rows = conn.execute(
+            "SELECT monument_location_id, city_id, region, country FROM dim_monument_location WHERE monument_id = ?",
+            (mid,),
+        ).fetchall()
+
+        matched_city_ids: set[int] = set()
+        region_hints: list[tuple[str, str]] = []
+        country_hints: list[str] = []
+
+        for lr in loc_rows:
+            if lr["city_id"] and lr["city_id"] in city_by_id:
+                matched_city_ids.add(lr["city_id"])
+            if lr["region"]:
+                region_hints.append((lr["region"], lr["country"] or ""))
+            if lr["country"]:
+                country_hints.append(lr["country"])
+
+        # Also parse === LIEUX === from source_text to recover cities imported after the monument
+        parsed_locs = _parse_source_locations(m["source_text"])
+        for pl in parsed_locs:
+            if pl["region"]:
+                region_hints.append((pl["region"], pl["country"]))
+            if pl["country"]:
+                country_hints.append(pl["country"])
+            found_c = _find_city(pl["city_name"], pl["country"])
+            if found_c:
+                matched_city_ids.add(found_c["city_id"])
+                # Backfill dim_monument_location.city_id if a matching row had NULL city_id
+                for lr in loc_rows:
+                    if lr["city_id"] is None and (
+                        _norm_region(lr["region"]) == _norm_region(pl["region"])
+                        or _norm_country(lr["country"]) == _norm_country(pl["country"])
+                    ):
+                        conn.execute(
+                            "UPDATE dim_monument_location SET city_id = ? WHERE monument_location_id = ?",
+                            (found_c["city_id"], lr["monument_location_id"]),
+                        )
+                        stats["backfilled_locations"] += 1
+                        break
+
+        # Link monument -> city and cascade city's region & country
+        for cid in matched_city_ids:
+            if city_id is not None and cid != int(city_id):
+                continue
+            res = add_relation(conn, "monument", mid, "city", cid, "located_in", source="auto")
+            if res["created"]:
+                stats["city_links"] += 1
+            cd = city_by_id.get(cid)
+            if cd:
+                if cd.get("region"):
+                    region_hints.append((cd["region"], cd.get("country") or ""))
+                if cd.get("country"):
+                    country_hints.append(cd["country"])
+
+        # Link monument -> region and cascade region's country
+        matched_region_ids: set[int] = set()
+        for rname, chint in region_hints:
+            found_r = _find_region(rname, chint)
+            if found_r:
+                matched_region_ids.add(found_r["region_id"])
+                if found_r.get("country_name"):
+                    country_hints.append(found_r["country_name"])
+        for rid in matched_region_ids:
+            if region_id is not None and rid != int(region_id):
+                continue
+            res = add_relation(conn, "monument", mid, "region", rid, "located_in", source="auto")
+            if res["created"]:
+                stats["region_links"] += 1
+
+        # Link monument -> country
+        matched_country_ids: set[int] = set()
+        for chint in country_hints:
+            found_co = country_by_norm.get(_norm_country(chint))
+            if found_co:
+                matched_country_ids.add(found_co["country_id"])
+        for coid in matched_country_ids:
+            if country_id is not None and coid != int(country_id):
+                continue
+            res = add_relation(conn, "monument", mid, "country", coid, "located_in", source="auto")
+            if res["created"]:
+                stats["country_links"] += 1
+
+    if any(stats.values()):
+        conn.commit()
+    return stats
+
+
+def _hydrate_monument_rows(rows: list[Any]) -> list[dict[str, Any]]:
+    result: list[dict[str, Any]] = []
+    for row in rows:
+        item = dict(row)
+        item["photo_path"] = (
+            f"images/monuments/{item['monument_slug']}/{item['photo_filename']}"
+            if item.get("photo_filename") else None
+        )
+        result.append(item)
+    return result
+
+
+def get_city_monuments(conn: Any, city_id: int) -> list[dict[str, Any]]:
+    """Return all monuments linked to a city (via entity_relation OR dim_monument_location), with thumbnails."""
+    rows = conn.execute(
+        """SELECT DISTINCT ON (m.monument_id)
+                  m.monument_id, m.monument_name, m.monument_slug,
+                  m.construction_year, m.demolition_year,
+                  m.monument_level, m.monument_category,
+                  m.architect, m.architectural_style,
+                  r.relation_id,
+                  (SELECT mp.filename FROM dim_monument_photo mp
+                   WHERE mp.monument_id = m.monument_id
+                   ORDER BY mp.is_primary DESC, mp.photo_order ASC, mp.monument_photo_id ASC
+                   LIMIT 1) AS photo_filename
+           FROM dim_monument m
+           LEFT JOIN entity_relation r
+             ON r.source_type = 'monument' AND r.source_id = m.monument_id
+            AND r.target_type = 'city' AND r.target_id = ?
+           LEFT JOIN dim_monument_location ml
+             ON ml.monument_id = m.monument_id AND ml.city_id = ?
+           WHERE r.relation_id IS NOT NULL OR ml.monument_location_id IS NOT NULL
+           ORDER BY m.monument_id""",
+        (int(city_id), int(city_id)),
+    ).fetchall()
+    items = _hydrate_monument_rows(rows)
+    items.sort(key=lambda x: (x.get("construction_year") is None, x.get("construction_year") or 0, x.get("monument_name") or ""))
+    return items
+
+
+def get_region_monuments(conn: Any, region_id: int) -> list[dict[str, Any]]:
+    """Return all monuments linked to a region via entity_relation, with primary city and thumbnail."""
+    rows = conn.execute(
+        """SELECT DISTINCT ON (m.monument_id)
+                  m.monument_id, m.monument_name, m.monument_slug,
+                  m.construction_year, m.demolition_year,
+                  m.monument_level, m.monument_category,
+                  m.architect, m.architectural_style,
+                  r.relation_id,
+                  (SELECT dc.city_name FROM entity_relation rc
+                   JOIN dim_city dc ON dc.city_id = rc.target_id
+                   WHERE rc.source_type = 'monument' AND rc.source_id = m.monument_id
+                     AND rc.target_type = 'city'
+                   LIMIT 1) AS city_name,
+                  (SELECT mp.filename FROM dim_monument_photo mp
+                   WHERE mp.monument_id = m.monument_id
+                   ORDER BY mp.is_primary DESC, mp.photo_order ASC, mp.monument_photo_id ASC
+                   LIMIT 1) AS photo_filename
+           FROM entity_relation r
+           JOIN dim_monument m ON m.monument_id = r.source_id
+           WHERE r.source_type = 'monument'
+             AND r.target_type = 'region' AND r.target_id = ?
+           ORDER BY m.monument_id""",
+        (int(region_id),),
+    ).fetchall()
+    items = _hydrate_monument_rows(rows)
+    items.sort(key=lambda x: (x.get("construction_year") is None, x.get("construction_year") or 0, x.get("monument_name") or ""))
+    return items
+
+
+def get_country_monuments(conn: Any, country_id: int) -> list[dict[str, Any]]:
+    """Return all monuments linked to a country via entity_relation, with primary city/region and thumbnail."""
+    rows = conn.execute(
+        """SELECT DISTINCT ON (m.monument_id)
+                  m.monument_id, m.monument_name, m.monument_slug,
+                  m.construction_year, m.demolition_year,
+                  m.monument_level, m.monument_category,
+                  m.architect, m.architectural_style,
+                  r.relation_id,
+                  (SELECT dc.city_name FROM entity_relation rc
+                   JOIN dim_city dc ON dc.city_id = rc.target_id
+                   WHERE rc.source_type = 'monument' AND rc.source_id = m.monument_id
+                     AND rc.target_type = 'city'
+                   LIMIT 1) AS city_name,
+                  (SELECT dr.region_name FROM entity_relation rr
+                   JOIN dim_region dr ON dr.region_id = rr.target_id
+                   WHERE rr.source_type = 'monument' AND rr.source_id = m.monument_id
+                     AND rr.target_type = 'region'
+                   LIMIT 1) AS region_name,
+                  (SELECT mp.filename FROM dim_monument_photo mp
+                   WHERE mp.monument_id = m.monument_id
+                   ORDER BY mp.is_primary DESC, mp.photo_order ASC, mp.monument_photo_id ASC
+                   LIMIT 1) AS photo_filename
+           FROM entity_relation r
+           JOIN dim_monument m ON m.monument_id = r.source_id
+           WHERE r.source_type = 'monument'
+             AND r.target_type = 'country' AND r.target_id = ?
+           ORDER BY m.monument_id""",
+        (int(country_id),),
+    ).fetchall()
+    items = _hydrate_monument_rows(rows)
+    items.sort(key=lambda x: (x.get("construction_year") is None, x.get("construction_year") or 0, x.get("monument_name") or ""))
+    return items

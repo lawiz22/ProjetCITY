@@ -715,10 +715,15 @@ def city_detail(city_slug: str) -> str:
     from .services.person_service import CATEGORY_EMOJIS as PERSON_CATEGORY_EMOJIS
     city_persons = get_persons_for_city(conn, city["city_id"])
 
-    from .services.monument_service import get_monuments_for_city
     from .services.monument_service import CATEGORY_LABELS as MONUMENT_CATEGORY_LABELS
     from .services.monument_service import CATEGORY_EMOJIS as MONUMENT_CATEGORY_EMOJIS
-    city_monuments = get_monuments_for_city(conn, city["city_id"])
+    from .services.relation_service import get_city_monuments
+    city_monuments = get_city_monuments(conn, city["city_id"])
+    all_monuments_for_link = [
+        dict(r) for r in conn.execute(
+            "SELECT monument_id, monument_name, construction_year FROM dim_monument ORDER BY monument_name ASC"
+        ).fetchall()
+    ]
 
     return render_template(
         "web/city_detail.html",
@@ -737,6 +742,7 @@ def city_detail(city_slug: str) -> str:
         city_monuments=city_monuments,
         monument_category_labels=MONUMENT_CATEGORY_LABELS,
         monument_category_emojis=MONUMENT_CATEGORY_EMOJIS,
+        all_monuments_for_link=all_monuments_for_link,
         periods=service.get_city_periods(city_slug, filters),
         annotations=service.get_city_annotations(city_slug, filters),
         chart_payload=service.get_city_chart_payload(city_slug, filters),
@@ -1160,6 +1166,15 @@ def country_detail(country_slug: str) -> str:
     missing_photos_count = count_missing_photos(conn, "country", country_slug)
     # Possible regions (cached list + DB cross-reference)
     possible_regions = _build_country_possible_regions(conn, country_slug, country["country_name"])
+    # Monuments linked to this country
+    from .services.monument_service import CATEGORY_EMOJIS as MON_CAT_EMOJIS
+    from .services.relation_service import get_country_monuments
+    country_monuments = get_country_monuments(conn, country["country_id"])
+    all_monuments_for_link = [
+        dict(r) for r in conn.execute(
+            "SELECT monument_id, monument_name, construction_year FROM dim_monument ORDER BY monument_name ASC"
+        ).fetchall()
+    ]
     return render_template(
         "web/country_detail.html",
         page_title=country["country_name"],
@@ -1174,6 +1189,9 @@ def country_detail(country_slug: str) -> str:
         missing_photos_count=missing_photos_count,
         pop_sources=pop_sources,
         possible_regions=possible_regions,
+        country_monuments=country_monuments,
+        monument_category_emojis=MON_CAT_EMOJIS,
+        all_monuments_for_link=all_monuments_for_link,
     )
 
 
@@ -2272,6 +2290,14 @@ def region_detail(region_slug: str) -> str:
     from .services.city_photos import get_region_photos, count_missing_photos
     region_photos = get_region_photos(conn, region_slug)
     missing_photos_count = count_missing_photos(conn, "region", region_slug)
+    from .services.monument_service import CATEGORY_EMOJIS as MON_CAT_EMOJIS
+    from .services.relation_service import get_region_monuments
+    region_monuments = get_region_monuments(conn, region["region_id"])
+    all_monuments_for_link = [
+        dict(r) for r in conn.execute(
+            "SELECT monument_id, monument_name, construction_year FROM dim_monument ORDER BY monument_name ASC"
+        ).fetchall()
+    ]
     return render_template(
         "web/region_detail.html",
         page_title=region["region_name"],
@@ -2284,6 +2310,9 @@ def region_detail(region_slug: str) -> str:
         region_photos=region_photos,
         missing_photos_count=missing_photos_count,
         pop_sources=pop_sources,
+        region_monuments=region_monuments,
+        monument_category_emojis=MON_CAT_EMOJIS,
+        all_monuments_for_link=all_monuments_for_link,
     )
 
 
@@ -5948,6 +5977,13 @@ def ai_lab_import() -> Response:
     except Exception as exc:
         messages.append(f"⚠️ villestats_RAW.py: {exc}")
 
+    # Auto-link existing monuments in this city
+    try:
+        from .services.relation_service import auto_link_monument_locations
+        auto_link_monument_locations(conn, city_id=city_id)
+    except Exception:
+        pass
+
     log_action("import", "city", stats["city_slug"],
                f"AI Lab import: {stats['city_name']} ({stats['region']}, {stats['country']})",
                {"steps": messages})
@@ -6060,6 +6096,13 @@ def ai_lab_country_import() -> Response:
                 messages.append("⚠️ Aucune photo fiable trouvée.")
     except Exception as exc:
         messages.append(f"⚠️ Photo: {exc}")
+
+    # Auto-link existing monuments in this country
+    try:
+        from .services.relation_service import auto_link_monument_locations
+        auto_link_monument_locations(conn, country_id=country_id)
+    except Exception:
+        pass
 
     log_action("import", "country", stats["country_slug"],
                f"AI Lab import pays: {stats['country_name']}",
@@ -6239,6 +6282,13 @@ def ai_lab_region_import() -> Response:
                 messages.append("Drapeau ajouté à l'album de la région.")
     except Exception as exc:
         messages.append(f"⚠️ Drapeau album: {exc}")
+
+    # Auto-link existing monuments in this region
+    try:
+        from .services.relation_service import auto_link_monument_locations
+        auto_link_monument_locations(conn, region_id=region_id)
+    except Exception:
+        pass
 
     log_action("import", "region", stats["region_slug"],
                f"AI Lab import r\u00e9gion: {stats['region_name']}",
@@ -9510,10 +9560,11 @@ def monument_import() -> Response:
 
     photo_status = _auto_import_monument_photo(conn, monument_id, data, primary_loc.get("city_name") or "")
 
-    # Auto-link with existing persons (architect/engineer/sculptor/etc.)
+    # Auto-link with existing persons (architect/engineer/sculptor/etc.) and cities/regions/countries
     try:
-        from .services.relation_service import auto_link_person_monuments
+        from .services.relation_service import auto_link_monument_locations, auto_link_person_monuments
         auto_link_person_monuments(conn, monument_id=monument_id)
+        auto_link_monument_locations(conn, monument_id=monument_id)
     except Exception:
         pass
 
@@ -10961,18 +11012,27 @@ def relation_delete(relation_id: int) -> Response:
 @web.route("/relations/auto-link-person-monuments", methods=["POST"])
 @editor_required
 def relation_auto_link_person_monuments() -> Response:
-    """Run an automatic pass linking architects/engineers/etc. in dim_person with dim_monument."""
+    """Run an automatic pass linking persons <-> monuments AND monuments <-> cities/regions/countries."""
     from .db import get_db
-    from .services.relation_service import auto_link_person_monuments
+    from .services.relation_service import auto_link_monument_locations, auto_link_person_monuments
 
     conn = get_db()
     stats = auto_link_person_monuments(conn)
-    if stats["created"]:
+    loc_stats = auto_link_monument_locations(conn)
+    total_created = stats["created"] + loc_stats["city_links"] + loc_stats["region_links"] + loc_stats["country_links"]
+    if total_created:
         log_action(
-            "auto_link", "relation", "person-monument",
-            f"Association auto personnages ↔ monuments : {stats['created']} nouvelle(s) relation(s)",
+            "auto_link", "relation", "monuments",
+            f"Association auto : {stats['created']} personnage↔monument, "
+            f"{loc_stats['city_links']} ville, {loc_stats['region_links']} région, {loc_stats['country_links']} pays",
         )
-    return jsonify({"success": True, **stats})
+    return jsonify({
+        "success": True,
+        "created": total_created,
+        "matched": stats["matched"] + loc_stats["city_links"] + loc_stats["region_links"] + loc_stats["country_links"],
+        "person_monument": stats,
+        "monument_locations": loc_stats,
+    })
 
 
 @web.route("/persons/<person_slug>/discover-monuments", methods=["POST"])
