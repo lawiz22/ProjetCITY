@@ -60,6 +60,9 @@
                     <span class="view-mode-icon view-mode-compact" aria-hidden="true"></span>
                 </a>
             </div>
+            {% if current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
+            <button type="button" class="secondary-button inline-button" id="per-autolink-btn" title="Associer automatiquement les architectes/ingénieurs aux monuments de la BD">🔗 Associer monuments</button>
+            {% endif %}
         </div>
     </div>
 
@@ -242,6 +245,30 @@
 
     sortSelect.addEventListener('change', function() { doSort(true); });
     doSort(false);
+
+    var autoLinkBtn = document.getElementById('per-autolink-btn');
+    if (autoLinkBtn) {
+        autoLinkBtn.addEventListener('click', function() {
+            autoLinkBtn.disabled = true;
+            autoLinkBtn.textContent = '⏳ Association…';
+            fetch('{{ url_for("web.relation_auto_link_person_monuments") }}', { method: 'POST' })
+                .then(function(r) { return r.json(); })
+                .then(function(d) {
+                    autoLinkBtn.disabled = false;
+                    autoLinkBtn.textContent = '🔗 Associer monuments';
+                    if (d.success) {
+                        alert('Association terminée : ' + d.created + ' nouvelle(s) relation(s) créée(s) (' + d.matched + ' correspondance(s) trouvée(s)).');
+                    } else {
+                        alert('❌ ' + (d.error || 'Erreur'));
+                    }
+                })
+                .catch(function(err) {
+                    autoLinkBtn.disabled = false;
+                    autoLinkBtn.textContent = '🔗 Associer monuments';
+                    alert('❌ ' + err.message);
+                });
+        });
+    }
 })();
 </script>
 

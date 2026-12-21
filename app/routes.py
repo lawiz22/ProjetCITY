@@ -7630,12 +7630,19 @@ def person_detail(person_slug: str) -> str:
     from .db import get_db
     from .services.person_service import get_person, CATEGORY_LABELS, CATEGORY_EMOJIS
     from .services.city_photos import count_missing_photos
+    from .services.relation_service import get_person_monuments, PERSON_MONUMENT_RELATIONS
 
     conn = get_db()
     person = get_person(conn, person_slug)
     if person is None:
         flash("Personnage introuvable.", "error")
         return redirect(url_for("web.persons_list"))
+    related_monuments = get_person_monuments(conn, person["person_id"])
+    all_monuments = [
+        dict(r) for r in conn.execute(
+            "SELECT monument_id, monument_name, construction_year FROM dim_monument ORDER BY monument_name ASC"
+        ).fetchall()
+    ]
     return render_template(
         "web/person_detail.html",
         page_title=person["person_name"],
@@ -7643,6 +7650,9 @@ def person_detail(person_slug: str) -> str:
         category_labels=CATEGORY_LABELS,
         category_emojis=CATEGORY_EMOJIS,
         missing_photos_count=count_missing_photos(conn, "person", person_slug),
+        related_monuments=related_monuments,
+        all_monuments=all_monuments,
+        person_monument_relations=PERSON_MONUMENT_RELATIONS,
     )
 
 
@@ -7664,6 +7674,13 @@ def person_import() -> Response:
     conn = get_db()
     person_id = import_person(conn, data)
     log_action("import", "person", data["person_slug"], f"Personnage importé: {data['person_name']} ({data.get('birth_year', '')})")
+
+    # Auto-link with existing monuments (architect/engineer/sculptor/etc.)
+    try:
+        from .services.relation_service import auto_link_person_monuments
+        auto_link_person_monuments(conn, person_id=person_id)
+    except Exception:
+        pass
 
     # Auto-search portrait photo from Wikidata/Wikipedia/Commons
     photo_status = _auto_import_person_photo(
@@ -9409,12 +9426,19 @@ def monument_detail(monument_slug: str) -> str:
     from .db import get_db
     from .services.monument_service import get_monument, CATEGORY_LABELS, CATEGORY_EMOJIS
     from .services.city_photos import count_missing_photos
+    from .services.relation_service import get_monument_persons, PERSON_MONUMENT_RELATIONS
 
     conn = get_db()
     monument = get_monument(conn, monument_slug)
     if monument is None:
         flash("Monument introuvable.", "error")
         return redirect(url_for("web.monuments_list"))
+    related_persons = get_monument_persons(conn, monument["monument_id"])
+    all_persons = [
+        dict(r) for r in conn.execute(
+            "SELECT person_id, person_name, birth_year, death_year FROM dim_person ORDER BY person_name ASC"
+        ).fetchall()
+    ]
     return render_template(
         "web/monument_detail.html",
         page_title=monument["monument_name"],
@@ -9422,6 +9446,9 @@ def monument_detail(monument_slug: str) -> str:
         category_labels=CATEGORY_LABELS,
         category_emojis=CATEGORY_EMOJIS,
         missing_photos_count=count_missing_photos(conn, "monument", monument_slug),
+        related_persons=related_persons,
+        all_persons=all_persons,
+        person_monument_relations=PERSON_MONUMENT_RELATIONS,
     )
 
 
@@ -9466,6 +9493,13 @@ def monument_import() -> Response:
             conn.commit()
 
     photo_status = _auto_import_monument_photo(conn, monument_id, data, primary_loc.get("city_name") or "")
+
+    # Auto-link with existing persons (architect/engineer/sculptor/etc.)
+    try:
+        from .services.relation_service import auto_link_person_monuments
+        auto_link_person_monuments(conn, monument_id=monument_id)
+    except Exception:
+        pass
 
     return jsonify({
         "success": True,
@@ -10855,3 +10889,71 @@ def gallery_photo_delete():
     if deleted:
         log_action("delete_photo", table, entity_slug, f"Photo #{photo_id} supprimée via galerie ({table})")
     return jsonify({"success": True})
+
+
+# ---------------------------------------------------------------------------
+# Entity-to-entity relations (extensible: person <-> monument, etc.)
+# ---------------------------------------------------------------------------
+
+@web.route("/relations/add", methods=["POST"])
+@editor_required
+def relation_add() -> Response:
+    from .db import get_db
+    from .services.relation_service import add_relation
+
+    source_type = (request.form.get("source_type") or "").strip()
+    target_type = (request.form.get("target_type") or "").strip()
+    relation_type = (request.form.get("relation_type") or "architect").strip()
+    role_detail = (request.form.get("role_detail") or "").strip() or None
+    try:
+        source_id = int(request.form.get("source_id", ""))
+        target_id = int(request.form.get("target_id", ""))
+    except (ValueError, TypeError):
+        return jsonify({"success": False, "error": "Identifiants invalides."}), 400
+
+    conn = get_db()
+    try:
+        res = add_relation(
+            conn, source_type, source_id, target_type, target_id,
+            relation_type, role_detail=role_detail, source="manual",
+        )
+        conn.commit()
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+
+    if res["created"]:
+        log_action(
+            "create", "relation", f"{source_type}:{source_id}->{target_type}:{target_id}",
+            f"Relation {relation_type} ajoutée ({source_type}#{source_id} → {target_type}#{target_id})",
+        )
+    return jsonify({"success": True, **res})
+
+
+@web.route("/relations/<int:relation_id>/delete", methods=["POST"])
+@editor_required
+def relation_delete(relation_id: int) -> Response:
+    from .db import get_db
+    from .services.relation_service import delete_relation
+
+    conn = get_db()
+    removed = delete_relation(conn, relation_id)
+    if removed:
+        log_action("delete", "relation", str(relation_id), f"Relation #{relation_id} supprimée")
+    return jsonify({"success": True, "deleted": removed})
+
+
+@web.route("/relations/auto-link-person-monuments", methods=["POST"])
+@editor_required
+def relation_auto_link_person_monuments() -> Response:
+    """Run an automatic pass linking architects/engineers/etc. in dim_person with dim_monument."""
+    from .db import get_db
+    from .services.relation_service import auto_link_person_monuments
+
+    conn = get_db()
+    stats = auto_link_person_monuments(conn)
+    if stats["created"]:
+        log_action(
+            "auto_link", "relation", "person-monument",
+            f"Association auto personnages ↔ monuments : {stats['created']} nouvelle(s) relation(s)",
+        )
+    return jsonify({"success": True, **stats})

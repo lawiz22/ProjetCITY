@@ -434,6 +434,8 @@ def delete_monument(conn: Any, monument_id: int) -> None:
             import shutil
             shutil.rmtree(photo_dir, ignore_errors=True)
 
+    from .relation_service import delete_entity_relations
+    delete_entity_relations(conn, "monument", monument_id)
     conn.execute("DELETE FROM dim_monument_photo WHERE monument_id = ?", (monument_id,))
     conn.execute("DELETE FROM dim_monument_location WHERE monument_id = ?", (monument_id,))
     conn.execute("DELETE FROM dim_monument WHERE monument_id = ?", (monument_id,))

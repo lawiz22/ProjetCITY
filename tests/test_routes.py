@@ -496,6 +496,39 @@ class TestPhotoSearch:
         assert photo_search.person_image("René Lévesque", country="Canada")["title"] == "Des_Moines_City_Hall.jpg"
         assert photo_search.legend_image("La légende de la Chasse-galerie", country="Canada")["title"] == "Des_Moines_City_Hall.jpg"
 
+
+class TestEntityRelations:
+    def test_person_monument_matching_and_role_inference(self):
+        from app.services.relation_service import (
+            _infer_relation_type,
+            _norm,
+            _person_matches_architect_field,
+            _person_mentions_monument_as_creator,
+        )
+
+        post_corpus = _norm(
+            "George Browne Post est un architecte américain majeur. "
+            "New York Stock Exchange Building, Equitable Life Building, Capitole de l'État du Wisconsin."
+        )
+        # Exact full name
+        assert _person_matches_architect_field("George Browne Post", "George Browne Post", post_corpus, "Equitable Life Building")
+        # Middle initial variant ("George B. Post & Sons")
+        assert _person_matches_architect_field("George Browne Post", "George B. Post & Sons", post_corpus, "New York Stock Exchange Building")
+        # First + Last without middle name
+        assert _person_matches_architect_field("George Browne Post", "George Post", post_corpus, "Equitable Life Building")
+        # Surname in firm name confirmed by monument in achievements
+        assert _person_matches_architect_field("George Browne Post", "Post & Sons", post_corpus, "New York Stock Exchange Building")
+        # Unrelated person is rejected
+        assert not _person_matches_architect_field("Louis Riel", "George B. Post & Sons", _norm("Homme politique métis"), "New York Stock Exchange Building")
+        # Reverse match when monument.architect is empty and achievements name the monument
+        assert _person_mentions_monument_as_creator(post_corpus, post_corpus, "New York Stock Exchange Building", "")
+        assert not _person_mentions_monument_as_creator(post_corpus, post_corpus, "New York Stock Exchange Building", "Someone Else")
+        # Role inference
+        assert _infer_relation_type("George B. Post", post_corpus) == "architect"
+        assert _infer_relation_type("Gustave Eiffel (ingénieur)", _norm("Ingénieur français")) == "engineer"
+        assert _infer_relation_type("Frédéric Auguste Bartholdi (sculpteur)", "") == "sculptor"
+        assert _infer_relation_type("Frederick Law Olmsted", _norm("Architecte paysagiste américain")) == "landscape_architect"
+
     def test_monument_import_preserves_photo_and_skips_generic(self, client, db_conn, monkeypatch, tmp_path):
         from io import BytesIO
         from unittest.mock import Mock

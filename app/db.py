@@ -723,7 +723,47 @@ def run_migrations(config: Mapping[str, Any]) -> None:
 
         for filename in ("translations.sql", "translation_jobs.sql"):
             cur.execute((Path(__file__).resolve().parents[1] / "sql" / filename).read_text(encoding="utf-8"))
+
+        # --- Generic entity-to-entity relations (extensible across all entity types) ---
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS entity_relation (
+                relation_id BIGSERIAL PRIMARY KEY,
+                source_type TEXT NOT NULL CHECK (source_type IN ('person', 'monument', 'city', 'region', 'country', 'event', 'legend')),
+                source_id BIGINT NOT NULL,
+                target_type TEXT NOT NULL CHECK (target_type IN ('person', 'monument', 'city', 'region', 'country', 'event', 'legend')),
+                target_id BIGINT NOT NULL,
+                relation_type TEXT NOT NULL,
+                role_detail TEXT,
+                source TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('auto', 'manual')),
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                created_by_user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL,
+                UNIQUE (source_type, source_id, target_type, target_id, relation_type)
+            )
+        """)
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_entity_relation_source ON entity_relation (source_type, source_id)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_entity_relation_target ON entity_relation (target_type, target_id)")
+        try:
+            cur.execute(
+                "SELECT setval(pg_get_serial_sequence('entity_relation', 'relation_id'), "
+                "COALESCE((SELECT MAX(relation_id) FROM entity_relation), 0) + 1, false)"
+            )
+        except Exception:
+            pass
+
         conn.commit()
+
+        # First automatic pass: link existing persons (architects/engineers/...) with existing monuments once
+        cur.execute("SELECT 1 FROM entity_relation LIMIT 1")
+        if cur.fetchone() is None:
+            try:
+                from .services.relation_service import auto_link_person_monuments
+                wrapper = PostgresConnectionWrapper(database_url)
+                try:
+                    auto_link_person_monuments(wrapper)
+                finally:
+                    wrapper.close()
+            except Exception:
+                pass
     finally:
         # Release the advisory lock before closing
         try:

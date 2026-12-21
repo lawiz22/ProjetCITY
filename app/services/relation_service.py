@@ -1,0 +1,362 @@
+"""Generic entity-to-entity relation service (starting with Person <-> Monument)."""
+from __future__ import annotations
+
+import re
+import unicodedata
+from typing import Any
+
+from flask import g
+
+ENTITY_TYPES = ("person", "monument", "city", "region", "country", "event", "legend")
+
+PERSON_MONUMENT_RELATIONS: dict[str, tuple[str, str, str]] = {
+    "architect":           ("🏗️", "Architecte", "Architect"),
+    "engineer":            ("⚙️", "Ingénieur", "Engineer"),
+    "sculptor":            ("🗿", "Sculpteur", "Sculptor"),
+    "designer":            ("📐", "Concepteur / Designer", "Designer"),
+    "landscape_architect": ("🌳", "Architecte paysagiste", "Landscape architect"),
+    "builder":             ("🔨", "Constructeur / Bâtisseur", "Builder"),
+    "restorer":            ("🛠️", "Restaurateur", "Restorer"),
+    "patron":              ("👑", "Commanditaire / Mécène", "Patron"),
+    "associated":          ("🔗", "Associé", "Associated"),
+}
+
+RELATION_EMOJIS = {k: v[0] for k, v in PERSON_MONUMENT_RELATIONS.items()}
+RELATION_LABELS_FR = {k: v[1] for k, v in PERSON_MONUMENT_RELATIONS.items()}
+RELATION_LABELS_EN = {k: v[2] for k, v in PERSON_MONUMENT_RELATIONS.items()}
+
+_CREATOR_KEYWORDS = (
+    "architect", "architecte", "ingenieur", "engineer", "sculpteur", "sculptor",
+    "urbaniste", "paysagiste", "batisseur", "constructeur", "builder", "designer",
+    "maitre d oeuvre", "maitre doeuvre", "restaurateur",
+)
+
+_COMMON_SURNAMES_SKIP = {
+    "saint", "sainte", "de", "du", "des", "la", "le", "les", "van", "von", "del",
+    "della", "jr", "sr", "ii", "iii", "iv", "fils", "pere", "sons", "brothers",
+    "partners", "associates", "company", "firm", "studio", "group",
+}
+
+
+def _current_user_id() -> int | None:
+    user = getattr(g, "user", None)
+    return user["user_id"] if user else None
+
+
+def _norm(text: str | None) -> str:
+    if not text:
+        return ""
+    ascii_text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    return re.sub(r"[^a-z0-9]+", " ", ascii_text.lower()).strip()
+
+
+def _strip_parens(text: str) -> str:
+    return re.sub(r"\s*\([^)]*\)\s*", " ", text or "").strip()
+
+
+def _word_match(needle: str, haystack: str) -> bool:
+    if not needle or not haystack:
+        return False
+    return bool(re.search(rf"(?:^|\s){re.escape(needle)}(?:\s|$)", haystack))
+
+
+def _person_matches_architect_field(
+    person_name: str,
+    architect_field: str,
+    person_corpus_norm: str,
+    monument_name: str,
+) -> bool:
+    """Return True when a person reliably matches a monument's architect field."""
+    arch_norm = _norm(architect_field)
+    if not arch_norm:
+        return False
+
+    name_norm = _norm(_strip_parens(person_name))
+    parts = [p for p in name_norm.split() if p]
+    if len(parts) < 2:
+        return False
+
+    # 1. Exact full name match inside architect field (e.g. "george browne post")
+    if _word_match(name_norm, arch_norm):
+        return True
+
+    first, last = parts[0], parts[-1]
+    if last in _COMMON_SURNAMES_SKIP or len(last) < 3:
+        return False
+
+    # 2. First + optional middle initial(s) + Last (e.g. "George B. Post" or "George Post" for "George Browne Post")
+    if len(parts) >= 3:
+        middle_initials = "".join(p[0] for p in parts[1:-1] if p)
+        # "george post"
+        if _word_match(f"{first} {last}", arch_norm):
+            return True
+        # "george b post" (initial of first middle name)
+        if middle_initials and _word_match(f"{first} {middle_initials[0]} {last}", arch_norm):
+            return True
+
+    # 3. Initial + Last (e.g. "G. B. Post" or "G. Post") confirmed by monument mention or creator profile
+    if _word_match(f"{first[0]} {last}", arch_norm) or (
+        len(parts) >= 3 and _word_match(f"{first[0]} {parts[1][0]} {last}", arch_norm)
+    ):
+        mon_clean = _norm(_strip_parens(monument_name))
+        if (len(mon_clean) >= 6 and _word_match(mon_clean, person_corpus_norm)) or any(
+            kw in person_corpus_norm for kw in _CREATOR_KEYWORDS
+        ):
+            return True
+
+    # 4. Surname appears in firm/architect string (e.g. "Post & Sons", "Eiffel") AND person's profile names the monument
+    if len(last) >= 4 and _word_match(last, arch_norm):
+        mon_clean = _norm(_strip_parens(monument_name))
+        if len(mon_clean) >= 6 and _word_match(mon_clean, person_corpus_norm):
+            return True
+
+    return False
+
+
+def _person_mentions_monument_as_creator(
+    person_corpus_norm: str,
+    person_achievements_norm: str,
+    monument_name: str,
+    monument_architect: str | None,
+) -> bool:
+    """Match when monument.architect is empty and a creator's achievements/summary explicitly name the monument."""
+    if monument_architect and monument_architect.strip():
+        return False
+    if not any(kw in person_corpus_norm for kw in _CREATOR_KEYWORDS):
+        return False
+    mon_clean = _norm(_strip_parens(monument_name))
+    mon_words = [w for w in mon_clean.split() if len(w) >= 3]
+    if len(mon_clean) < 8 or len(mon_words) < 2:
+        return False
+    return _word_match(mon_clean, person_achievements_norm)
+
+
+def _infer_relation_type(architect_field: str | None, person_corpus_norm: str) -> str:
+    """Infer the most specific creator role from monument.architect and person's profile."""
+    arch_norm = _norm(architect_field)
+    for text in (arch_norm, person_corpus_norm):
+        if not text:
+            continue
+        if "paysagiste" in text or "landscape" in text:
+            return "landscape_architect"
+        if "sculpteur" in text or "sculptor" in text:
+            return "sculptor"
+        if "restaurateur" in text or "restoration" in text:
+            return "restorer"
+        if "architecte" in text or "architect" in text:
+            return "architect"
+        if "ingenieur" in text or "engineer" in text:
+            return "engineer"
+        if "constructeur" in text or "batisseur" in text or "builder" in text:
+            return "builder"
+        if "commanditaire" in text or "mecene" in text or "patron" in text:
+            return "patron"
+        if "designer" in text or "concepteur" in text:
+            return "designer"
+    return "architect"
+
+
+# ---------------------------------------------------------------------------
+# Generic CRUD on entity_relation
+# ---------------------------------------------------------------------------
+
+def add_relation(
+    conn: Any,
+    source_type: str,
+    source_id: int,
+    target_type: str,
+    target_id: int,
+    relation_type: str = "architect",
+    *,
+    role_detail: str | None = None,
+    source: str = "manual",
+) -> dict[str, Any]:
+    """Create (or keep existing) typed relation between two entities."""
+    if source_type not in ENTITY_TYPES or target_type not in ENTITY_TYPES:
+        raise ValueError("Type d'entité invalide.")
+    relation_type = (relation_type or "associated").strip().lower()
+    if source not in ("auto", "manual"):
+        source = "manual"
+
+    uid = _current_user_id()
+    cur = conn.execute(
+        """INSERT INTO entity_relation
+           (source_type, source_id, target_type, target_id, relation_type, role_detail, source, created_by_user_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (source_type, source_id, target_type, target_id, relation_type) DO NOTHING
+           RETURNING relation_id""",
+        (source_type, int(source_id), target_type, int(target_id), relation_type,
+         (role_detail or "").strip() or None, source, uid),
+    )
+    row = cur.fetchone()
+    if row:
+        return {"created": True, "relation_id": row[0]}
+    existing = conn.execute(
+        """SELECT relation_id FROM entity_relation
+           WHERE source_type = ? AND source_id = ?
+             AND target_type = ? AND target_id = ?
+             AND relation_type = ?""",
+        (source_type, int(source_id), target_type, int(target_id), relation_type),
+    ).fetchone()
+    return {"created": False, "relation_id": existing[0] if existing else None}
+
+
+def delete_relation(conn: Any, relation_id: int) -> bool:
+    cur = conn.execute("DELETE FROM entity_relation WHERE relation_id = ?", (int(relation_id),))
+    conn.commit()
+    return cur.rowcount > 0
+
+
+def delete_entity_relations(conn: Any, entity_type: str, entity_id: int) -> None:
+    """Remove all relations where the given entity is source or target."""
+    conn.execute(
+        """DELETE FROM entity_relation
+           WHERE (source_type = ? AND source_id = ?)
+              OR (target_type = ? AND target_id = ?)""",
+        (entity_type, int(entity_id), entity_type, int(entity_id)),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Queries for Person <-> Monument views
+# ---------------------------------------------------------------------------
+
+def get_person_monuments(conn: Any, person_id: int) -> list[dict[str, Any]]:
+    """Return monuments linked to a person (person -> monument), with primary photo."""
+    rows = conn.execute(
+        """SELECT r.relation_id, r.relation_type, r.role_detail, r.source,
+                  m.monument_id, m.monument_name, m.monument_slug,
+                  m.construction_year, m.demolition_year, m.monument_category,
+                  m.architectural_style,
+                  (SELECT mp.filename FROM dim_monument_photo mp
+                   WHERE mp.monument_id = m.monument_id
+                   ORDER BY mp.is_primary DESC, mp.photo_order ASC, mp.monument_photo_id ASC
+                   LIMIT 1) AS photo_filename
+           FROM entity_relation r
+           JOIN dim_monument m ON m.monument_id = r.target_id
+           WHERE r.source_type = 'person' AND r.source_id = ?
+             AND r.target_type = 'monument'
+           ORDER BY m.construction_year ASC NULLS LAST, m.monument_name ASC""",
+        (int(person_id),),
+    ).fetchall()
+    result = []
+    for row in rows:
+        item = dict(row)
+        item["photo_path"] = (
+            f"images/monuments/{item['monument_slug']}/{item['photo_filename']}"
+            if item.get("photo_filename") else None
+        )
+        item["relation_emoji"] = RELATION_EMOJIS.get(item["relation_type"], "🔗")
+        item["relation_label"] = RELATION_LABELS_FR.get(item["relation_type"], item["relation_type"])
+        result.append(item)
+    return result
+
+
+def get_monument_persons(conn: Any, monument_id: int) -> list[dict[str, Any]]:
+    """Return persons linked to a monument (person -> monument), with primary portrait."""
+    rows = conn.execute(
+        """SELECT r.relation_id, r.relation_type, r.role_detail, r.source,
+                  p.person_id, p.person_name, p.person_slug,
+                  p.birth_year, p.death_year, p.person_category,
+                  (SELECT pp.filename FROM dim_person_photo pp
+                   WHERE pp.person_id = p.person_id
+                   ORDER BY pp.is_primary DESC, pp.photo_order ASC, pp.person_photo_id ASC
+                   LIMIT 1) AS photo_filename
+           FROM entity_relation r
+           JOIN dim_person p ON p.person_id = r.source_id
+           WHERE r.source_type = 'person'
+             AND r.target_type = 'monument' AND r.target_id = ?
+           ORDER BY r.relation_type ASC, p.person_name ASC""",
+        (int(monument_id),),
+    ).fetchall()
+    result = []
+    for row in rows:
+        item = dict(row)
+        item["photo_path"] = (
+            f"images/persons/{item['person_slug']}/{item['photo_filename']}"
+            if item.get("photo_filename") else None
+        )
+        item["relation_emoji"] = RELATION_EMOJIS.get(item["relation_type"], "🔗")
+        item["relation_label"] = RELATION_LABELS_FR.get(item["relation_type"], item["relation_type"])
+        result.append(item)
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Automatic first-pass & incremental linking: Person <-> Monument
+# ---------------------------------------------------------------------------
+
+def auto_link_person_monuments(
+    conn: Any,
+    *,
+    person_id: int | None = None,
+    monument_id: int | None = None,
+) -> dict[str, Any]:
+    """Automatically link architects/engineers/sculptors in dim_person with monuments in dim_monument.
+
+    Can run across the full DB (default) or scoped to a single newly imported person or monument.
+    Idempotent: existing relations are preserved and never duplicated.
+    """
+    if person_id is not None:
+        persons = conn.execute(
+            "SELECT person_id, person_name, summary, biography, achievements FROM dim_person WHERE person_id = ?",
+            (int(person_id),),
+        ).fetchall()
+    else:
+        persons = conn.execute(
+            "SELECT person_id, person_name, summary, biography, achievements FROM dim_person"
+        ).fetchall()
+
+    if monument_id is not None:
+        monuments = conn.execute(
+            "SELECT monument_id, monument_name, architect FROM dim_monument WHERE monument_id = ?",
+            (int(monument_id),),
+        ).fetchall()
+    else:
+        monuments = conn.execute(
+            "SELECT monument_id, monument_name, architect FROM dim_monument"
+        ).fetchall()
+
+    if not persons or not monuments:
+        return {"created": 0, "matched": 0, "pairs": []}
+
+    # Pre-normalize person text once for fast O(P * M) scanning
+    prepared_persons = []
+    for p in persons:
+        corpus = _norm(" ".join(filter(None, (p["summary"], p["biography"], p["achievements"]))))
+        ach_sum = _norm(" ".join(filter(None, (p["summary"], p["achievements"]))))
+        prepared_persons.append((p["person_id"], p["person_name"], corpus, ach_sum))
+
+    created = 0
+    matched = 0
+    pairs: list[dict[str, Any]] = []
+
+    for m in monuments:
+        m_id = m["monument_id"]
+        m_name = m["monument_name"] or ""
+        m_arch = m["architect"] or ""
+        for p_id, p_name, p_corpus, p_ach_sum in prepared_persons:
+            is_match = _person_matches_architect_field(p_name, m_arch, p_corpus, m_name)
+            if not is_match:
+                is_match = _person_mentions_monument_as_creator(p_corpus, p_ach_sum, m_name, m_arch)
+            if not is_match:
+                continue
+            matched += 1
+            rel_type = _infer_relation_type(m_arch, p_corpus)
+            res = add_relation(
+                conn, "person", p_id, "monument", m_id, rel_type,
+                source="auto",
+            )
+            if res["created"]:
+                created += 1
+                pairs.append({
+                    "person_id": p_id,
+                    "person_name": p_name,
+                    "monument_id": m_id,
+                    "monument_name": m_name,
+                    "relation_type": rel_type,
+                })
+
+    if created:
+        conn.commit()
+    return {"created": created, "matched": matched, "pairs": pairs}

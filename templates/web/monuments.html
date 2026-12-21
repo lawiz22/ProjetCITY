@@ -61,6 +61,9 @@
                 </a>
             </div>
             <button type="button" class="secondary-button inline-button" id="mon-geocode-btn" title="Géocoder les monuments sans coordonnées">📍 Géocoder</button>
+            {% if current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
+            <button type="button" class="secondary-button inline-button" id="mon-autolink-btn" title="Associer automatiquement les architectes/ingénieurs de la BD aux monuments">🔗 Associer auto</button>
+            {% endif %}
         </div>
     </div>
 
@@ -266,6 +269,31 @@
                 .catch(function(err) {
                     geocodeBtn.disabled = false;
                     geocodeBtn.textContent = '📍 Géocoder';
+                    alert('❌ ' + err.message);
+                });
+        });
+    }
+
+    // Auto-link architects/engineers <-> monuments
+    var autoLinkBtn = document.getElementById('mon-autolink-btn');
+    if (autoLinkBtn) {
+        autoLinkBtn.addEventListener('click', function() {
+            autoLinkBtn.disabled = true;
+            autoLinkBtn.textContent = '⏳ Association…';
+            fetch('{{ url_for("web.relation_auto_link_person_monuments") }}', { method: 'POST' })
+                .then(function(r) { return r.json(); })
+                .then(function(d) {
+                    autoLinkBtn.disabled = false;
+                    autoLinkBtn.textContent = '🔗 Associer auto';
+                    if (d.success) {
+                        alert('Association terminée : ' + d.created + ' nouvelle(s) relation(s) créée(s) (' + d.matched + ' correspondance(s) trouvée(s)).');
+                    } else {
+                        alert('❌ ' + (d.error || 'Erreur'));
+                    }
+                })
+                .catch(function(err) {
+                    autoLinkBtn.disabled = false;
+                    autoLinkBtn.textContent = '🔗 Associer auto';
                     alert('❌ ' + err.message);
                 });
         });
