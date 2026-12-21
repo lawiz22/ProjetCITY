@@ -713,11 +713,24 @@ def city_detail(city_slug: str) -> str:
     from .services.person_service import get_persons_for_city
     from .services.person_service import CATEGORY_LABELS as PERSON_CATEGORY_LABELS
     from .services.person_service import CATEGORY_EMOJIS as PERSON_CATEGORY_EMOJIS
-    city_persons = get_persons_for_city(conn, city["city_id"])
+    from .services.relation_service import (
+        get_city_monuments,
+        get_city_persons,
+        get_entity_person_suggestions,
+        get_entity_suggestions,
+    )
+    city_persons = get_city_persons(conn, city["city_id"])
+    all_persons_for_link = [
+        dict(r) for r in conn.execute(
+            "SELECT person_id, person_name, person_slug, birth_year, death_year FROM dim_person ORDER BY person_name ASC"
+        ).fetchall()
+    ]
+    city_discovered_persons = get_entity_person_suggestions(
+        conn, "city", city["city_id"], city_persons, all_persons_for_link
+    )
 
     from .services.monument_service import CATEGORY_LABELS as MONUMENT_CATEGORY_LABELS
     from .services.monument_service import CATEGORY_EMOJIS as MONUMENT_CATEGORY_EMOJIS
-    from .services.relation_service import get_city_monuments, get_entity_suggestions
     city_monuments = get_city_monuments(conn, city["city_id"])
     all_monuments_for_link = [
         dict(r) for r in conn.execute(
@@ -742,6 +755,8 @@ def city_detail(city_slug: str) -> str:
         city_persons=city_persons,
         person_category_labels=PERSON_CATEGORY_LABELS,
         person_category_emojis=PERSON_CATEGORY_EMOJIS,
+        all_persons_for_link=all_persons_for_link,
+        city_discovered_persons=city_discovered_persons,
         city_monuments=city_monuments,
         monument_category_labels=MONUMENT_CATEGORY_LABELS,
         monument_category_emojis=MONUMENT_CATEGORY_EMOJIS,
@@ -11213,6 +11228,91 @@ def city_discover_monuments(city_slug: str) -> Response:
         item["ai_lab_url"] = url_for("web.ai_lab", tab="monument", monument=item["query"])
         if item.get("monument_slug"):
             item["monument_url"] = url_for("web.monument_detail", monument_slug=item["monument_slug"])
+
+    return jsonify({
+        "success": True,
+        "suggestions": suggestions,
+        "count": len(suggestions),
+    })
+
+
+@web.route("/cities/<city_slug>/discover-persons", methods=["POST"])
+@editor_required
+def city_discover_persons(city_slug: str) -> Response:
+    """Use AI to suggest batches of 10 major historical persons linked to a city (persisted in entity_suggestion)."""
+    from .db import get_db
+    from .services.ai_service import chat_completion, load_settings, resolve_provider
+    from .services.relation_service import (
+        get_city_persons,
+        get_entity_person_suggestions,
+        parse_discovered_persons,
+        save_entity_suggestions,
+    )
+
+    conn = get_db()
+    city = conn.execute(
+        "SELECT city_id, city_name, region, country FROM dim_city WHERE city_slug = ?",
+        (city_slug,),
+    ).fetchone()
+    if city is None:
+        return jsonify({"success": False, "error": "Ville introuvable."}), 404
+
+    provider = resolve_provider()
+    settings = load_settings(provider)
+    api_key = settings.get("api_key", "")
+    if not api_key:
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
+
+    model = (request.form.get("model") or "").strip() or settings.get("model", "gpt-4.1-mini")
+    related = get_city_persons(conn, city["city_id"])
+    all_persons = [
+        dict(r) for r in conn.execute(
+            "SELECT person_id, person_name, person_slug, birth_year, death_year FROM dim_person ORDER BY person_name ASC"
+        ).fetchall()
+    ]
+    existing_suggestions = get_entity_person_suggestions(
+        conn, "city", city["city_id"], related, all_persons
+    )
+
+    exclude_names = [p["person_name"] for p in related] + [s["name"] for s in existing_suggestions]
+    extra_exclude = (request.form.get("exclude") or "").strip()
+    if extra_exclude:
+        exclude_names.extend(x.strip() for x in extra_exclude.split("||") if x.strip())
+
+    place_label = ", ".join(filter(None, (city["city_name"], city["region"], city["country"])))
+    exclude_block = ""
+    if exclude_names:
+        exclude_block = (
+            "\nN'inclus PAS ces personnages déjà présents ou déjà proposés :\n- "
+            + "\n- ".join(exclude_names[:80])
+            + "\n"
+        )
+
+    prompt = (
+        f"Liste exactement 10 personnages historiques réels et notables (fondateurs, politiciens, architectes, "
+        f"scientifiques, artistes, écrivains, explorateurs, bâtisseurs, etc.) fortement liés à {place_label} "
+        f"(nés, décédés ou ayant marqué l'histoire de cette ville).\n"
+        f"{exclude_block}\n"
+        f"Format STRICT : UNE ligne par personnage, sans titre, sans numérotation, sans commentaire :\n"
+        f"Nom complet | Années (ex: 1807-1864) | Domaine / Rôle | Lien concret avec {city['city_name']} en français (1 phrase courte)\n"
+        f"Si tu n'en connais aucun autre réel, réponds simplement : AUCUN"
+    )
+
+    budget = 4000 if provider == "openrouter" else 1800
+    result = chat_completion(
+        api_key, model, prompt,
+        provider=provider, max_tokens=budget, temperature=0.3, lab_step=True,
+    )
+    if not result.get("success"):
+        return jsonify({"success": False, "error": result.get("error", "Erreur IA.")})
+
+    reply = (result.get("reply") or "").strip()
+    suggestions = [] if reply.upper() == "AUCUN" else parse_discovered_persons(reply, related, all_persons)
+    suggestions = save_entity_suggestions(conn, "city", city["city_id"], "person", suggestions)
+    for item in suggestions:
+        item["ai_lab_url"] = url_for("web.ai_lab", tab="personnage", person=item["query"])
+        if item.get("person_slug"):
+            item["person_url"] = url_for("web.person_detail", person_slug=item["person_slug"])
 
     return jsonify({
         "success": True,

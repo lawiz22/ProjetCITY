@@ -1254,3 +1254,159 @@ def get_country_monuments(conn: Any, country_id: int) -> list[dict[str, Any]]:
     items = _hydrate_monument_rows(rows)
     items.sort(key=lambda x: (x.get("construction_year") is None, x.get("construction_year") or 0, x.get("monument_name") or ""))
     return items
+
+
+# ---------------------------------------------------------------------------
+# City <-> Person queries & AI person discovery (persisted in entity_suggestion)
+# ---------------------------------------------------------------------------
+
+def get_city_persons(conn: Any, city_id: int) -> list[dict[str, Any]]:
+    """Return all persons linked to a city (via entity_relation OR dim_person_location), with portrait thumbnails."""
+    rows = conn.execute(
+        """SELECT DISTINCT ON (p.person_id)
+                  p.person_id, p.person_name, p.person_slug,
+                  p.birth_year, p.death_year,
+                  p.person_level, p.person_category,
+                  COALESCE(pl.role, r.relation_type, 'associated') AS role,
+                  r.relation_id,
+                  (SELECT pp.filename FROM dim_person_photo pp
+                   WHERE pp.person_id = p.person_id
+                   ORDER BY pp.is_primary DESC, pp.photo_order ASC, pp.person_photo_id ASC
+                   LIMIT 1) AS photo_filename
+           FROM dim_person p
+           LEFT JOIN entity_relation r
+             ON r.source_type = 'person' AND r.source_id = p.person_id
+            AND r.target_type = 'city' AND r.target_id = ?
+           LEFT JOIN dim_person_location pl
+             ON pl.person_id = p.person_id AND pl.city_id = ?
+           WHERE r.relation_id IS NOT NULL OR pl.person_location_id IS NOT NULL
+           ORDER BY p.person_id""",
+        (int(city_id), int(city_id)),
+    ).fetchall()
+    result: list[dict[str, Any]] = []
+    for row in rows:
+        item = dict(row)
+        item["photo_path"] = (
+            f"images/persons/{item['person_slug']}/{item['photo_filename']}"
+            if item.get("photo_filename") else None
+        )
+        result.append(item)
+    result.sort(key=lambda x: (x.get("birth_year") is None, x.get("birth_year") or 0, x.get("person_name") or ""))
+    return result
+
+
+def _match_person_in_list(name: str, persons: list[dict[str, Any]]) -> dict[str, Any] | None:
+    key = _norm(_strip_parens(name))
+    if not key:
+        return None
+    for p in persons or []:
+        pname = p.get("person_name") or ""
+        if _norm(_strip_parens(pname)) == key:
+            return p
+    for p in persons or []:
+        pname = p.get("person_name") or ""
+        if _find_person_name_match(pname, key) or _find_person_name_match(name, _norm(_strip_parens(pname))):
+            return p
+    return None
+
+
+def parse_discovered_persons(
+    raw_reply: str,
+    related_persons: list[dict[str, Any]],
+    all_persons: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Parse AI pipe-separated person suggestions and cross-check against existing dim_person rows.
+
+    Expected line format:
+        Nom complet | Dates (ex: 1807-1864) | Domaine / Rôle | Lien avec la ville (1 phrase)
+    """
+    if not raw_reply:
+        return []
+
+    related_ids = {p["person_id"] for p in (related_persons or []) if p.get("person_id")}
+    results: list[dict[str, Any]] = []
+    seen_names: set[str] = set()
+
+    for line in raw_reply.splitlines():
+        line = re.sub(r"^\s*(?:[-•*]|\d+[.)])\s*", "", line).strip()
+        if not line or "|" not in line:
+            continue
+        parts = [p.strip() for p in line.split("|")]
+        name = parts[0].strip("*_ \"'")
+        if not name or len(name) < 3 or name.casefold() in ("nom complet", "nom", "personnage"):
+            continue
+        key = _norm(name)
+        if not key or key in seen_names:
+            continue
+        seen_names.add(key)
+
+        years = parts[1] if len(parts) > 1 else ""
+        role = parts[2] if len(parts) > 2 else ""
+        description = parts[3] if len(parts) > 3 else ""
+
+        if years.upper() == "AUCUN":
+            years = ""
+        if role.upper() == "AUCUN":
+            role = ""
+        if description.upper() == "AUCUN":
+            description = ""
+
+        matched = _match_person_in_list(name, all_persons or [])
+        if matched and matched.get("person_id") in related_ids:
+            continue
+
+        results.append({
+            "name": name,
+            "location": "",
+            "year": years,
+            "role": role,
+            "relation_type": "associated",
+            "description": description,
+            "query": name[:120],
+            "in_db": matched is not None,
+            "person_id": matched["person_id"] if matched else None,
+            "person_slug": matched["person_slug"] if matched else None,
+            "person_name": matched["person_name"] if matched else None,
+        })
+    return results
+
+
+def get_entity_person_suggestions(
+    conn: Any,
+    source_type: str,
+    source_id: int,
+    related_persons: list[dict[str, Any]],
+    all_persons: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Load persisted person suggestions for an entity, marking ones already in DB or linked."""
+    rows = conn.execute(
+        """SELECT suggestion_id, name, name_norm, location, year_text, role_label, relation_type, description
+           FROM entity_suggestion
+           WHERE source_type = ? AND source_id = ? AND target_type = 'person'
+           ORDER BY suggestion_id ASC""",
+        (source_type, int(source_id)),
+    ).fetchall()
+    if not rows:
+        return []
+
+    related_ids = {p["person_id"] for p in (related_persons or []) if p.get("person_id")}
+    items: list[dict[str, Any]] = []
+    for r in rows:
+        name = r["name"]
+        matched = _match_person_in_list(name, all_persons or [])
+        is_linked = bool(matched and matched.get("person_id") in related_ids)
+        items.append({
+            "suggestion_id": r["suggestion_id"],
+            "name": name,
+            "year": r["year_text"] or "",
+            "role": r["role_label"] or "",
+            "relation_type": r["relation_type"] or "associated",
+            "description": r["description"] or "",
+            "query": name[:120],
+            "in_db": matched is not None,
+            "linked": is_linked,
+            "person_id": matched["person_id"] if matched else None,
+            "person_slug": matched["person_slug"] if matched else None,
+            "person_name": matched["person_name"] if matched else None,
+        })
+    return items
