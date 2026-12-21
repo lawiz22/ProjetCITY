@@ -134,8 +134,13 @@
 {% if related_monuments or (current_user and current_user.role in ('admin', 'editeur', 'collaborateur')) %}
 <section class="panel" id="person-monuments-panel">
     <div class="panel-head">
-        <h2>🏛️ Monuments associés</h2>
-        <span>{{ related_monuments|length }} monument{% if related_monuments|length != 1 %}s{% endif %}</span>
+        <div>
+            <h2>🏛️ Monuments associés</h2>
+            <span>{{ related_monuments|length }} monument{% if related_monuments|length != 1 %}s{% endif %}</span>
+        </div>
+        {% if current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
+        <button type="button" class="event-search-web-btn" id="person-discover-monuments-btn" title="Utiliser l'IA pour découvrir d'autres monuments conçus par {{ person.person_name }}">🔍 Trouver d'autres monuments (IA)</button>
+        {% endif %}
     </div>
     <div class="options-body">
         {% if related_monuments %}
@@ -184,6 +189,7 @@
             </select>
             <button type="submit" class="secondary-button inline-button" style="width:auto;flex:0 0 auto;padding:.45rem .9rem;">➕ Associer</button>
         </form>
+        <div id="person-discover-results" style="display:none;margin-top:.85rem;padding-top:.75rem;border-top:1px solid rgba(15,23,42,.08);"></div>
         <script>
         (function() {
             var form = document.getElementById('person-add-monument-form');
@@ -203,6 +209,86 @@
                         .then(function(d) { if (d.success) location.reload(); });
                 });
             });
+
+            var discoverBtn = document.getElementById('person-discover-monuments-btn');
+            var discoverBox = document.getElementById('person-discover-results');
+            var discoveredNames = [];
+            function escHtml(s) {
+                return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+            }
+            if (discoverBtn && discoverBox) {
+                discoverBtn.addEventListener('click', function() {
+                    discoverBtn.disabled = true;
+                    discoverBtn.textContent = '⏳ Recherche IA…';
+                    discoverBox.style.display = '';
+                    var fd = new FormData();
+                    if (window.ProjetCityAI && typeof window.ProjetCityAI.append === 'function') {
+                        window.ProjetCityAI.append(fd);
+                    }
+                    if (discoveredNames.length) {
+                        fd.append('exclude', discoveredNames.join('||'));
+                    }
+                    fetch('{{ url_for("web.person_discover_monuments", person_slug=person.person_slug) }}', { method: 'POST', body: fd })
+                        .then(function(r) { return r.json(); })
+                        .then(function(d) {
+                            discoverBtn.disabled = false;
+                            discoverBtn.textContent = '🔄 Trouver encore d\'autres monuments (IA)';
+                            if (!d.success) {
+                                discoverBox.innerHTML = '<p style="color:#c0392b;margin:0;">❌ ' + escHtml(d.error || 'Erreur IA') + '</p>';
+                                return;
+                            }
+                            if (!d.suggestions || !d.suggestions.length) {
+                                if (!discoverBox.querySelector('ul')) {
+                                    discoverBox.innerHTML = '<p style="opacity:.75;margin:0;">Aucun autre monument trouvé pour le moment.</p>';
+                                }
+                                return;
+                            }
+                            var ul = discoverBox.querySelector('ul');
+                            if (!ul) {
+                                discoverBox.innerHTML = '<div style="font-weight:700;margin-bottom:.5rem;">✨ Autres monuments proposés par l\'IA</div><ul style="margin:0;padding-left:1.25rem;display:flex;flex-direction:column;gap:.55rem;"></ul>';
+                                ul = discoverBox.querySelector('ul');
+                            }
+                            d.suggestions.forEach(function(item) {
+                                discoveredNames.push(item.name);
+                                var li = document.createElement('li');
+                                li.style.lineHeight = '1.45';
+                                var meta = [item.location, item.year, item.role].filter(Boolean).join(' · ');
+                                var actionHtml = '';
+                                if (item.in_db && item.monument_id) {
+                                    actionHtml = ' <a href="' + escHtml(item.monument_url) + '" target="_blank" rel="noopener" style="margin-left:.35rem;font-weight:600;text-decoration:underline;">Voir ↗</a>'
+                                        + ' <button type="button" class="discover-link-btn" data-mon-id="' + item.monument_id + '" data-rel-type="' + escHtml(item.relation_type) + '" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.35rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(22,163,74,.4);background:rgba(22,163,74,.1);color:#15803d;cursor:pointer;">🔗 Associer</button>';
+                                } else {
+                                    actionHtml = ' <a href="' + escHtml(item.ai_lab_url) + '" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.4rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(37,99,235,.35);background:rgba(37,99,235,.08);color:#1d4ed8;text-decoration:none;white-space:nowrap;">✨ Générer IA</a>';
+                                }
+                                li.innerHTML = '<strong>' + escHtml(item.name) + '</strong>'
+                                    + (meta ? ' <span style="opacity:.75;font-size:.86rem;">(' + escHtml(meta) + ')</span>' : '')
+                                    + (item.description ? ' — ' + escHtml(item.description) : '')
+                                    + actionHtml;
+                                ul.appendChild(li);
+                            });
+                            discoverBox.querySelectorAll('.discover-link-btn').forEach(function(btn) {
+                                if (btn.dataset.bound) return;
+                                btn.dataset.bound = '1';
+                                btn.addEventListener('click', function() {
+                                    var linkFd = new FormData();
+                                    linkFd.append('source_type', 'person');
+                                    linkFd.append('source_id', '{{ person.person_id }}');
+                                    linkFd.append('target_type', 'monument');
+                                    linkFd.append('target_id', btn.dataset.monId);
+                                    linkFd.append('relation_type', btn.dataset.relType || 'architect');
+                                    fetch('{{ url_for("web.relation_add") }}', { method: 'POST', body: linkFd })
+                                        .then(function(r) { return r.json(); })
+                                        .then(function(res) { if (res.success) location.reload(); else alert(res.error || 'Erreur'); });
+                                });
+                            });
+                        })
+                        .catch(function(err) {
+                            discoverBtn.disabled = false;
+                            discoverBtn.textContent = '🔍 Trouver d\'autres monuments (IA)';
+                            discoverBox.innerHTML = '<p style="color:#c0392b;margin:0;">❌ Erreur réseau : ' + escHtml(err.message) + '</p>';
+                        });
+                });
+            }
         })();
         </script>
         {% endif %}

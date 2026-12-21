@@ -603,3 +603,69 @@ def parse_achievements_items(
             "ai_monument_query": ai_query,
         })
     return items
+
+
+def parse_discovered_monuments(
+    raw_reply: str,
+    related_monuments: list[dict[str, Any]],
+    all_monuments: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Parse AI pipe-separated monument suggestions and cross-check against existing DB monuments.
+
+    Expected line format:
+        Nom du monument | Ville, Pays | Année | Rôle | Courte description
+    """
+    if not raw_reply:
+        return []
+
+    related_ids = {m["monument_id"] for m in (related_monuments or []) if m.get("monument_id")}
+    results: list[dict[str, Any]] = []
+    seen_names: set[str] = set()
+
+    for line in raw_reply.splitlines():
+        line = re.sub(r"^\s*(?:[-•*]|\d+[.)])\s*", "", line).strip()
+        if not line or "|" not in line:
+            continue
+        parts = [p.strip() for p in line.split("|")]
+        name = parts[0].strip("*_ \"'")
+        if not name or len(name) < 3 or name.casefold() in ("nom du monument", "monument", "nom"):
+            continue
+        key = _norm(name)
+        if not key or key in seen_names:
+            continue
+        seen_names.add(key)
+
+        location = parts[1] if len(parts) > 1 else ""
+        year = parts[2] if len(parts) > 2 else ""
+        role_raw = parts[3] if len(parts) > 3 else ""
+        description = parts[4] if len(parts) > 4 else ""
+
+        # Check if monument already exists in DB (exact normalized name or bilingual token match)
+        matched = None
+        for m in all_monuments or []:
+            if _norm(m.get("monument_name")) == key:
+                matched = m
+                break
+        if matched is None:
+            matched = _match_monument_by_tokens(name, all_monuments or [])
+
+        # Skip monuments already linked to this person
+        if matched and matched.get("monument_id") in related_ids:
+            continue
+
+        role_type = _infer_relation_type(role_raw, "")
+        query = f"{name}, {location}".strip(", ") if location else name
+        results.append({
+            "name": name,
+            "location": location,
+            "year": year,
+            "role": role_raw or RELATION_LABELS_FR.get(role_type, "Architecte"),
+            "relation_type": role_type,
+            "description": description,
+            "query": query[:140],
+            "in_db": matched is not None,
+            "monument_id": matched["monument_id"] if matched else None,
+            "monument_slug": matched["monument_slug"] if matched else None,
+            "monument_name": matched["monument_name"] if matched else None,
+        })
+    return results

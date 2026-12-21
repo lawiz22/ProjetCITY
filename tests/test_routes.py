@@ -598,6 +598,25 @@ class TestEntityRelations:
         assert 'href="/monuments/wisconsin-state-capitol"' in str(items[1]["html"])
         assert "Capitole de l&#39;État du Wisconsin ↗</a>" in str(items[1]["html"])
 
+    def test_parse_discovered_monuments_cross_checks_db_and_excludes_linked(self):
+        from app.services.relation_service import parse_discovered_monuments
+
+        raw = (
+            "Equitable Life Assurance Building | New York, États-Unis | 1870 | Ingénieur | Déjà lié.\n"
+            "St. Paul Building | New York, États-Unis | 1898 | Architecte | Gratteciel de 26 étages à Broadway.\n"
+            "Prudential Building | Newark, États-Unis | 1892 | Architecte | Siège de la Prudential Insurance.\n"
+        )
+        related = [{"monument_id": 1, "monument_name": "Equitable Life Assurance Building", "monument_slug": "equitable-life"}]
+        all_mons = related + [{"monument_id": 2, "monument_name": "St. Paul Building", "monument_slug": "st-paul-building"}]
+        out = parse_discovered_monuments(raw, related, all_mons)
+        assert len(out) == 2
+        assert out[0]["name"] == "St. Paul Building"
+        assert out[0]["in_db"] is True
+        assert out[0]["monument_id"] == 2
+        assert out[1]["name"] == "Prudential Building"
+        assert out[1]["in_db"] is False
+        assert out[1]["query"] == "Prudential Building, Newark, États-Unis"
+
     def test_monument_import_preserves_photo_and_skips_generic(self, client, db_conn, monkeypatch, tmp_path):
         from io import BytesIO
         from unittest.mock import Mock

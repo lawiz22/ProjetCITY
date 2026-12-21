@@ -10968,3 +10968,74 @@ def relation_auto_link_person_monuments() -> Response:
             f"Association auto personnages ↔ monuments : {stats['created']} nouvelle(s) relation(s)",
         )
     return jsonify({"success": True, **stats})
+
+
+@web.route("/persons/<person_slug>/discover-monuments", methods=["POST"])
+@editor_required
+def person_discover_monuments(person_slug: str) -> Response:
+    """Use AI to discover other real monuments designed/engineered/built by this person."""
+    from .db import get_db
+    from .services.ai_service import generate_suggestion, load_settings
+    from .services.person_service import get_person
+    from .services.relation_service import get_person_monuments, parse_discovered_monuments
+
+    conn = get_db()
+    person = get_person(conn, person_slug)
+    if person is None:
+        return jsonify({"success": False, "error": "Personnage introuvable."}), 404
+
+    settings = load_settings()
+    api_key = settings.get("api_key", "")
+    if not api_key:
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
+
+    model = (request.form.get("model") or "").strip() or settings.get("model", "gpt-4.1-mini")
+    related = get_person_monuments(conn, person["person_id"])
+    all_monuments = [
+        dict(r) for r in conn.execute(
+            "SELECT monument_id, monument_name, monument_slug FROM dim_monument ORDER BY monument_name ASC"
+        ).fetchall()
+    ]
+
+    exclude_names = [m["monument_name"] for m in related]
+    extra_exclude = (request.form.get("exclude") or "").strip()
+    if extra_exclude:
+        exclude_names.extend(x.strip() for x in extra_exclude.split("||") if x.strip())
+
+    years_hint = ""
+    if person.get("birth_year") or person.get("death_year"):
+        years_hint = f" ({person.get('birth_year') or '?'}–{person.get('death_year') or '?'})"
+
+    exclude_block = ""
+    if exclude_names:
+        exclude_block = (
+            "\nN'inclus PAS ces monuments déjà présents ou déjà proposés :\n- "
+            + "\n- ".join(exclude_names[:60])
+            + "\n"
+        )
+
+    prompt = (
+        f"Liste entre 6 et 10 autres monuments, bâtiments, ponts ou œuvres architecturales réels et vérifiables "
+        f"conçus, construits, sculptés ou auxquels a contribué {person['person_name']}{years_hint}.\n"
+        f"{exclude_block}\n"
+        f"Format STRICT : UNE ligne par monument, sans titre, sans numérotation, sans commentaire :\n"
+        f"Nom du monument | Ville, Pays | Année | Rôle (Architecte/Ingénieur/Sculpteur/etc.) | Courte description en français (1 phrase)\n"
+        f"Si tu n'en connais aucun autre réel, réponds simplement : AUCUN"
+    )
+
+    result = generate_suggestion(api_key, model, prompt, max_tokens=1200, temperature=0.3)
+    if not result.get("success"):
+        return jsonify({"success": False, "error": result.get("error", "Erreur IA.")})
+
+    reply = (result.get("reply") or "").strip()
+    suggestions = [] if reply.upper() == "AUCUN" else parse_discovered_monuments(reply, related, all_monuments)
+    for item in suggestions:
+        item["ai_lab_url"] = url_for("web.ai_lab", tab="monument", monument=item["query"])
+        if item.get("monument_slug"):
+            item["monument_url"] = url_for("web.monument_detail", monument_slug=item["monument_slug"])
+
+    return jsonify({
+        "success": True,
+        "suggestions": suggestions,
+        "count": len(suggestions),
+    })
