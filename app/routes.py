@@ -10975,7 +10975,7 @@ def relation_auto_link_person_monuments() -> Response:
 def person_discover_monuments(person_slug: str) -> Response:
     """Use AI to discover other real monuments designed/engineered/built by this person."""
     from .db import get_db
-    from .services.ai_service import generate_suggestion, load_settings
+    from .services.ai_service import chat_completion, load_settings, resolve_provider
     from .services.person_service import get_person
     from .services.relation_service import get_person_monuments, parse_discovered_monuments
 
@@ -10984,7 +10984,8 @@ def person_discover_monuments(person_slug: str) -> Response:
     if person is None:
         return jsonify({"success": False, "error": "Personnage introuvable."}), 404
 
-    settings = load_settings()
+    provider = resolve_provider()
+    settings = load_settings(provider)
     api_key = settings.get("api_key", "")
     if not api_key:
         return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
@@ -11019,11 +11020,15 @@ def person_discover_monuments(person_slug: str) -> Response:
         f"conçus, construits, sculptés ou auxquels a contribué {person['person_name']}{years_hint}.\n"
         f"{exclude_block}\n"
         f"Format STRICT : UNE ligne par monument, sans titre, sans numérotation, sans commentaire :\n"
-        f"Nom du monument | Ville, Pays | Année | Rôle (Architecte/Ingénieur/Sculpteur/etc.) | Courte description en français (1 phrase)\n"
+        f"Nom du monument | Ville, Pays | Année | Rôle (Architecte/Ingénieur/Sculpteur/etc.) | Courte description en français (1 phrase courte)\n"
         f"Si tu n'en connais aucun autre réel, réponds simplement : AUCUN"
     )
 
-    result = generate_suggestion(api_key, model, prompt, max_tokens=1200, temperature=0.3)
+    budget = 4000 if provider == "openrouter" else 1500
+    result = chat_completion(
+        api_key, model, prompt,
+        provider=provider, max_tokens=budget, temperature=0.3, lab_step=True,
+    )
     if not result.get("success"):
         return jsonify({"success": False, "error": result.get("error", "Erreur IA.")})
 
