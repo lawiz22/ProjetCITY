@@ -717,13 +717,16 @@ def city_detail(city_slug: str) -> str:
 
     from .services.monument_service import CATEGORY_LABELS as MONUMENT_CATEGORY_LABELS
     from .services.monument_service import CATEGORY_EMOJIS as MONUMENT_CATEGORY_EMOJIS
-    from .services.relation_service import get_city_monuments
+    from .services.relation_service import get_city_monuments, get_entity_suggestions
     city_monuments = get_city_monuments(conn, city["city_id"])
     all_monuments_for_link = [
         dict(r) for r in conn.execute(
-            "SELECT monument_id, monument_name, construction_year FROM dim_monument ORDER BY monument_name ASC"
+            "SELECT monument_id, monument_name, monument_slug, construction_year FROM dim_monument ORDER BY monument_name ASC"
         ).fetchall()
     ]
+    city_discovered_monuments = get_entity_suggestions(
+        conn, "city", city["city_id"], "monument", city_monuments, all_monuments_for_link
+    )
 
     return render_template(
         "web/city_detail.html",
@@ -743,6 +746,7 @@ def city_detail(city_slug: str) -> str:
         monument_category_labels=MONUMENT_CATEGORY_LABELS,
         monument_category_emojis=MONUMENT_CATEGORY_EMOJIS,
         all_monuments_for_link=all_monuments_for_link,
+        city_discovered_monuments=city_discovered_monuments,
         periods=service.get_city_periods(city_slug, filters),
         annotations=service.get_city_annotations(city_slug, filters),
         chart_payload=service.get_city_chart_payload(city_slug, filters),
@@ -11130,3 +11134,88 @@ def relation_suggestion_delete(suggestion_id: int) -> Response:
     conn = get_db()
     removed = delete_entity_suggestion(conn, suggestion_id)
     return jsonify({"success": True, "deleted": removed})
+
+
+@web.route("/cities/<city_slug>/discover-monuments", methods=["POST"])
+@editor_required
+def city_discover_monuments(city_slug: str) -> Response:
+    """Use AI to suggest batches of 10 major monuments for a city (persisted in entity_suggestion)."""
+    from .db import get_db
+    from .services.ai_service import chat_completion, load_settings, resolve_provider
+    from .services.relation_service import (
+        get_city_monuments,
+        get_entity_suggestions,
+        parse_discovered_monuments,
+        save_entity_suggestions,
+    )
+
+    conn = get_db()
+    city = conn.execute(
+        "SELECT city_id, city_name, region, country FROM dim_city WHERE city_slug = ?",
+        (city_slug,),
+    ).fetchone()
+    if city is None:
+        return jsonify({"success": False, "error": "Ville introuvable."}), 404
+
+    provider = resolve_provider()
+    settings = load_settings(provider)
+    api_key = settings.get("api_key", "")
+    if not api_key:
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
+
+    model = (request.form.get("model") or "").strip() or settings.get("model", "gpt-4.1-mini")
+    related = get_city_monuments(conn, city["city_id"])
+    all_monuments = [
+        dict(r) for r in conn.execute(
+            "SELECT monument_id, monument_name, monument_slug, construction_year FROM dim_monument ORDER BY monument_name ASC"
+        ).fetchall()
+    ]
+    existing_suggestions = get_entity_suggestions(
+        conn, "city", city["city_id"], "monument", related, all_monuments
+    )
+
+    exclude_names = [m["monument_name"] for m in related] + [s["name"] for s in existing_suggestions]
+    extra_exclude = (request.form.get("exclude") or "").strip()
+    if extra_exclude:
+        exclude_names.extend(x.strip() for x in extra_exclude.split("||") if x.strip())
+
+    place_label = ", ".join(filter(None, (city["city_name"], city["region"], city["country"])))
+    exclude_block = ""
+    if exclude_names:
+        exclude_block = (
+            "\nN'inclus PAS ces monuments déjà présents ou déjà proposés :\n- "
+            + "\n- ".join(exclude_names[:80])
+            + "\n"
+        )
+
+    prompt = (
+        f"Liste exactement 10 monuments, bâtiments historiques, gratte-ciel, églises, ponts, gares ou lieux emblématiques "
+        f"réels, individuels et parmi les plus importants de {place_label}.\n"
+        f"INTERDIT de donner des groupes génériques : chaque ligne doit être UN monument précis et nommé.\n"
+        f"{exclude_block}\n"
+        f"Format STRICT : UNE ligne par monument, sans titre, sans numérotation, sans commentaire :\n"
+        f"Nom exact du monument | {city['city_name']}, {city['country'] or ''} | Année | Catégorie (Gratte-ciel/Église/Pont/Gare/Musée/Monument/etc.) | Courte description en français (1 phrase courte)\n"
+        f"Si tu n'en connais aucun autre réel, réponds simplement : AUCUN"
+    )
+
+    budget = 4000 if provider == "openrouter" else 1800
+    result = chat_completion(
+        api_key, model, prompt,
+        provider=provider, max_tokens=budget, temperature=0.3, lab_step=True,
+    )
+    if not result.get("success"):
+        return jsonify({"success": False, "error": result.get("error", "Erreur IA.")})
+
+    reply = (result.get("reply") or "").strip()
+    suggestions = [] if reply.upper() == "AUCUN" else parse_discovered_monuments(reply, related, all_monuments)
+    suggestions = save_entity_suggestions(conn, "city", city["city_id"], "monument", suggestions)
+    for item in suggestions:
+        item["ai_lab_url"] = url_for("web.ai_lab", tab="monument", monument=item["query"])
+        if item.get("monument_slug"):
+            item["monument_url"] = url_for("web.monument_detail", monument_slug=item["monument_slug"])
+
+    return jsonify({
+        "success": True,
+        "suggestions": suggestions,
+        "count": len(suggestions),
+    })

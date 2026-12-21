@@ -1,13 +1,16 @@
-{# Reusable 2-column Monuments panel for City, Region, and Country detail pages #}
-{% macro geo_monuments_panel(section_id, title, target_type, target_id, monuments, monument_category_emojis, all_monuments_for_link, current_user, show_city=False, show_region=False) %}
+{# Reusable max-column Monuments panel for City, Region, and Country detail pages #}
+{% macro geo_monuments_panel(section_id, title, target_type, target_id, monuments, monument_category_emojis, all_monuments_for_link, current_user, show_city=False, show_region=False, discover_url='', discovered_monuments=None) %}
 {% set is_editor = current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
-{% if monuments or is_editor %}
+{% if monuments or discovered_monuments or is_editor %}
 <section class="panel" id="{{ section_id }}">
-    <div class="panel-head">
+    <div class="panel-head" style="display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap;">
         <div>
             <h2>🏛️ {{ title }}</h2>
             <span>{{ monuments|length }} monument{% if monuments|length != 1 %}s{% endif %}</span>
         </div>
+        {% if is_editor and discover_url %}
+        <button type="button" class="event-search-web-btn" id="{{ section_id }}-discover-btn" title="Suggérer 10 monuments importants via l'IA" style="width:auto;flex:0 0 auto;padding:.22rem .65rem;font-size:.78rem;line-height:1.2;white-space:nowrap;">🔍 +10 monuments (IA)</button>
+        {% endif %}
     </div>
     <div class="options-body">
         {% if monuments %}
@@ -40,6 +43,38 @@
         <p style="opacity:.65;margin:0 0 .75rem;">Aucun monument associé pour l'instant.</p>
         {% endif %}
 
+        {% if discover_url or discovered_monuments %}
+        <div id="{{ section_id }}-discover-results" style="{% if not discovered_monuments %}display:none;{% endif %}margin-top:.85rem;padding-top:.75rem;border-top:1px solid rgba(15,23,42,.08);">
+            {% if discovered_monuments %}
+            <div style="font-weight:700;margin-bottom:.5rem;">✨ Monuments proposés par l'IA</div>
+            <ul style="margin:0;padding-left:1.25rem;display:flex;flex-direction:column;gap:.55rem;">
+                {% for item in discovered_monuments %}
+                <li style="line-height:1.45;" data-suggestion-id="{{ item.suggestion_id }}">
+                    {% if item.in_db and item.monument_slug %}
+                    <a href="{{ url_for('web.monument_detail', monument_slug=item.monument_slug) }}" target="_blank" rel="noopener" style="text-decoration:underline;font-weight:600;">{{ item.name }} ↗</a>
+                    {% else %}
+                    <strong>{{ item.name }}</strong>
+                    {% endif %}
+                    {% set meta_parts = [] %}
+                    {% if item.year %}{% set _ = meta_parts.append(item.year) %}{% endif %}
+                    {% if item.role %}{% set _ = meta_parts.append(item.role) %}{% endif %}
+                    {% if meta_parts %} <span style="opacity:.75;font-size:.86rem;">({{ meta_parts|join(' · ') }})</span>{% endif %}
+                    {% if item.description %} — {{ item.description }}{% endif %}
+                    {% if item.in_db and item.monument_id and not item.linked and is_editor %}
+                    <button type="button" class="geo-discover-link-btn" data-mon-id="{{ item.monument_id }}" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.35rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(22,163,74,.4);background:rgba(22,163,74,.1);color:#15803d;cursor:pointer;width:auto;">🔗 Associer</button>
+                    {% elif not item.in_db and is_editor %}
+                    <a href="{{ url_for('web.ai_lab', tab='monument', monument=item.query) }}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.4rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(37,99,235,.35);background:rgba(37,99,235,.08);color:#1d4ed8;text-decoration:none;white-space:nowrap;">✨ Générer IA</a>
+                    {% endif %}
+                    {% if is_editor %}
+                    <button type="button" class="geo-discover-dismiss-btn" data-suggestion-id="{{ item.suggestion_id }}" title="Retirer cette suggestion" style="display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;min-width:20px;margin-left:.3rem;padding:0;border-radius:999px;border:1px solid rgba(15,23,42,.15);background:transparent;color:inherit;font-size:.7rem;cursor:pointer;vertical-align:middle;">✕</button>
+                    {% endif %}
+                </li>
+                {% endfor %}
+            </ul>
+            {% endif %}
+        </div>
+        {% endif %}
+
         {% if is_editor and all_monuments_for_link %}
         <form id="{{ section_id }}-add-form" style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin-top:.85rem;padding-top:.75rem;border-top:1px solid rgba(15,23,42,.08);">
             <input type="hidden" name="source_type" value="monument">
@@ -54,6 +89,9 @@
             </select>
             <button type="submit" class="secondary-button inline-button" style="width:auto;flex:0 0 auto;padding:.45rem .9rem;">➕ Associer</button>
         </form>
+        {% endif %}
+
+        {% if is_editor %}
         <script>
         (function() {
             var panel = document.getElementById('{{ section_id }}');
@@ -75,6 +113,112 @@
                         .then(function(d) { if (d.success) location.reload(); });
                 });
             });
+
+            var discoverBtn = document.getElementById('{{ section_id }}-discover-btn');
+            var discoverBox = document.getElementById('{{ section_id }}-discover-results');
+            var discoveredNames = [];
+            function escHtml(s) {
+                return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+            }
+            function bindDiscoverActions(root) {
+                if (!root) return;
+                root.querySelectorAll('.geo-discover-link-btn').forEach(function(btn) {
+                    if (btn.dataset.bound) return;
+                    btn.dataset.bound = '1';
+                    btn.addEventListener('click', function() {
+                        var linkFd = new FormData();
+                        linkFd.append('source_type', 'monument');
+                        linkFd.append('source_id', btn.dataset.monId);
+                        linkFd.append('target_type', '{{ target_type }}');
+                        linkFd.append('target_id', '{{ target_id }}');
+                        linkFd.append('relation_type', 'located_in');
+                        fetch('{{ url_for("web.relation_add") }}', { method: 'POST', body: linkFd })
+                            .then(function(r) { return r.json(); })
+                            .then(function(res) { if (res.success) location.reload(); else alert(res.error || 'Erreur'); });
+                    });
+                });
+                root.querySelectorAll('.geo-discover-dismiss-btn').forEach(function(btn) {
+                    if (btn.dataset.bound) return;
+                    btn.dataset.bound = '1';
+                    btn.addEventListener('click', function() {
+                        var sid = btn.dataset.suggestionId;
+                        fetch('/relations/suggestions/' + sid + '/delete', { method: 'POST' })
+                            .then(function(r) { return r.json(); })
+                            .then(function(res) {
+                                if (res.success) {
+                                    var li = btn.closest('li');
+                                    if (li) li.remove();
+                                }
+                            });
+                    });
+                });
+            }
+            bindDiscoverActions(discoverBox);
+
+            if (discoverBtn && discoverBox) {
+                discoverBtn.addEventListener('click', function() {
+                    discoverBtn.disabled = true;
+                    discoverBtn.textContent = '⏳ IA…';
+                    discoverBox.style.display = '';
+                    var fd = new FormData();
+                    if (window.ProjetCityAI && typeof window.ProjetCityAI.append === 'function') {
+                        window.ProjetCityAI.append(fd);
+                    }
+                    if (discoveredNames.length) {
+                        fd.append('exclude', discoveredNames.join('||'));
+                    }
+                    fetch('{{ discover_url }}', { method: 'POST', body: fd })
+                        .then(function(r) { return r.json(); })
+                        .then(function(d) {
+                            discoverBtn.disabled = false;
+                            discoverBtn.textContent = '🔄 +10 monuments (IA)';
+                            if (!d.success) {
+                                discoverBox.innerHTML = '<p style="color:#c0392b;margin:0;">❌ ' + escHtml(d.error || 'Erreur IA') + '</p>';
+                                return;
+                            }
+                            if (!d.suggestions || !d.suggestions.length) {
+                                if (!discoverBox.querySelector('ul')) {
+                                    discoverBox.innerHTML = '<p style="opacity:.75;margin:0;">Aucun autre monument trouvé pour le moment.</p>';
+                                }
+                                return;
+                            }
+                            var ul = discoverBox.querySelector('ul');
+                            if (!ul) {
+                                discoverBox.innerHTML = '<div style="font-weight:700;margin-bottom:.5rem;">✨ Monuments proposés par l\'IA</div><ul style="margin:0;padding-left:1.25rem;display:flex;flex-direction:column;gap:.55rem;"></ul>';
+                                ul = discoverBox.querySelector('ul');
+                            }
+                            d.suggestions.forEach(function(item) {
+                                discoveredNames.push(item.name);
+                                var li = document.createElement('li');
+                                li.style.lineHeight = '1.45';
+                                var meta = [item.year, item.role].filter(Boolean).join(' · ');
+                                var titleHtml = (item.in_db && item.monument_url)
+                                    ? '<a href="' + escHtml(item.monument_url) + '" target="_blank" rel="noopener" style="text-decoration:underline;font-weight:600;">' + escHtml(item.name) + ' ↗</a>'
+                                    : '<strong>' + escHtml(item.name) + '</strong>';
+                                var actionHtml = '';
+                                if (item.in_db && item.monument_id) {
+                                    actionHtml = ' <button type="button" class="geo-discover-link-btn" data-mon-id="' + item.monument_id + '" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.35rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(22,163,74,.4);background:rgba(22,163,74,.1);color:#15803d;cursor:pointer;width:auto;">🔗 Associer</button>';
+                                } else {
+                                    actionHtml = ' <a href="' + escHtml(item.ai_lab_url) + '" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.4rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(37,99,235,.35);background:rgba(37,99,235,.08);color:#1d4ed8;text-decoration:none;white-space:nowrap;">✨ Générer IA</a>';
+                                }
+                                if (item.suggestion_id) {
+                                    actionHtml += ' <button type="button" class="geo-discover-dismiss-btn" data-suggestion-id="' + item.suggestion_id + '" title="Retirer cette suggestion" style="display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;min-width:20px;margin-left:.3rem;padding:0;border-radius:999px;border:1px solid rgba(15,23,42,.15);background:transparent;color:inherit;font-size:.7rem;cursor:pointer;vertical-align:middle;">✕</button>';
+                                }
+                                li.innerHTML = titleHtml
+                                    + (meta ? ' <span style="opacity:.75;font-size:.86rem;">(' + escHtml(meta) + ')</span>' : '')
+                                    + (item.description ? ' — ' + escHtml(item.description) : '')
+                                    + actionHtml;
+                                ul.appendChild(li);
+                            });
+                            bindDiscoverActions(discoverBox);
+                        })
+                        .catch(function(err) {
+                            discoverBtn.disabled = false;
+                            discoverBtn.textContent = '🔍 +10 monuments (IA)';
+                            discoverBox.innerHTML = '<p style="color:#c0392b;margin:0;">❌ Erreur réseau : ' + escHtml(err.message) + '</p>';
+                        });
+                });
+            }
         })();
         </script>
         {% endif %}

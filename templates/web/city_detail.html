@@ -603,7 +603,7 @@
 {% endif %}
 
 <!-- Monuments linked to this city -->
-{{ geo_monuments_panel('city-monuments', 'Monuments de la ville', 'city', city.city_id, city_monuments, monument_category_emojis, all_monuments_for_link, current_user) }}
+{{ geo_monuments_panel('city-monuments', 'Monuments de la ville', 'city', city.city_id, city_monuments, monument_category_emojis, all_monuments_for_link, current_user, discover_url=url_for('web.city_discover_monuments', city_slug=city.city_slug), discovered_monuments=city_discovered_monuments) }}
 
 {% if fiche %}
 <section class="panel fiche-panel" id="city-fiche">
