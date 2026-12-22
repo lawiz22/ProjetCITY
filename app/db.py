@@ -877,6 +877,19 @@ def run_migrations(config: Mapping[str, Any]) -> None:
             )
         """)
         cur.execute("""
+            CREATE TABLE IF NOT EXISTS dim_creation_score (
+                score_id BIGSERIAL PRIMARY KEY,
+                creation_id BIGINT NOT NULL REFERENCES dim_creation(creation_id) ON DELETE CASCADE,
+                score_title TEXT NOT NULL,
+                score_source TEXT,
+                score_url TEXT,
+                pdf_filename TEXT,
+                abc_notation TEXT,
+                notes TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        cur.execute("""
             CREATE OR REPLACE VIEW vw_creation_summary AS
             SELECT
                 c.creation_id,
@@ -963,6 +976,7 @@ def run_migrations(config: Mapping[str, Any]) -> None:
             ("dim_creation", "creation_id"),
             ("dim_creation_location", "creation_location_id"),
             ("dim_creation_photo", "creation_photo_id"),
+            ("dim_creation_score", "score_id"),
         ):
             try:
                 cur.execute(

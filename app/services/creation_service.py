@@ -19,6 +19,7 @@ def _current_user_id() -> int | None:
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CREATION_PHOTO_DIR = PROJECT_ROOT / "static" / "images" / "creations"
+CREATION_SCORE_DIR = PROJECT_ROOT / "static" / "scores" / "creations"
 ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 
 CREATION_CATEGORIES = [
@@ -195,6 +196,7 @@ def parse_creation_text(text: str) -> dict[str, Any]:
         "medium_or_format": None,
         "location_kept": None,
         "tracklist_or_parts": "",
+        "abc_notation": "",
         "creation_level": 2,
         "summary": "",
         "description": "",
@@ -210,6 +212,7 @@ def parse_creation_text(text: str) -> dict[str, Any]:
         "history": [],
         "significance": [],
         "tracklist_or_parts": [],
+        "abc_notation": [],
         "locations": [],
     }
 
@@ -227,6 +230,9 @@ def parse_creation_text(text: str) -> dict[str, Any]:
         "parties": "tracklist_or_parts",
         "mouvements": "tracklist_or_parts",
         "tracklist": "tracklist_or_parts",
+        "partition abc": "abc_notation",
+        "abc": "abc_notation",
+        "score abc": "abc_notation",
         "lieux": "locations",
         "locations": "locations",
     }
@@ -330,6 +336,13 @@ def parse_creation_text(text: str) -> dict[str, Any]:
         if l.strip() and not l.strip().startswith("(Optionnel")
     ]
     result["tracklist_or_parts"] = "\n".join(track_lines).strip()
+    abc_lines = [
+        l.rstrip() for l in section_lines["abc_notation"]
+        if l.strip() and not l.strip().startswith("(Optionnel") and not l.strip().startswith("```")
+    ]
+    abc_text = "\n".join(abc_lines).strip()
+    if abc_text and ("K:" in abc_text or "X:" in abc_text):
+        result["abc_notation"] = abc_text
 
     if result["creation_year"] is None and result["creation_date"]:
         ym = re.match(r"^(-?\d{3,4})", result["creation_date"])
@@ -438,8 +451,145 @@ def import_creation(conn: Any, data: dict[str, Any]) -> int:
             (creation_id, city_id, loc.get("region"), loc.get("country"), loc.get("role", "primary")),
         )
 
+    if data.get("abc_notation"):
+        existing_abc = conn.execute(
+            "SELECT 1 FROM dim_creation_score WHERE creation_id = ? AND abc_notation IS NOT NULL AND abc_notation != '' LIMIT 1",
+            (creation_id,),
+        ).fetchone()
+        if not existing_abc:
+            conn.execute(
+                """INSERT INTO dim_creation_score (creation_id, score_title, score_source, abc_notation)
+                   VALUES (?, ?, 'ABC', ?)""",
+                (creation_id, f"Thème principal — {data['creation_name']}", data["abc_notation"]),
+            )
+
     conn.commit()
     return creation_id
+
+
+def resolve_imslp_score(creation_name: str, creator: str = "") -> dict[str, str] | None:
+    """Resolve an official IMSLP (Petrucci Music Library) page URL via Wikidata P839."""
+    from urllib.parse import quote
+    from .photo_search import _get, _name_variants
+
+    variants = _name_variants(creation_name)
+    if not variants:
+        return None
+    queries = list(variants[:2])
+    if creator:
+        first_creator = creator.split(",")[0].strip()
+        if first_creator and first_creator.casefold() not in variants[0].casefold():
+            queries.append(f"{variants[0]} {first_creator}")
+
+    qids: list[str] = []
+    seen: set[str] = set()
+    for q in queries[:3]:
+        for lang in ("en", "fr"):
+            try:
+                res = _get(
+                    "https://www.wikidata.org/w/api.php",
+                    action="wbsearchentities", format="json",
+                    search=q, language=lang, limit=4,
+                )
+            except Exception:
+                continue
+            for hit in res.get("search", []):
+                qid = hit.get("id")
+                if qid and qid not in seen:
+                    seen.add(qid)
+                    qids.append(qid)
+            if qids:
+                break
+        if len(qids) >= 5:
+            break
+
+    if not qids:
+        return None
+
+    try:
+        ent_data = _get(
+            "https://www.wikidata.org/w/api.php",
+            action="wbgetentities", format="json",
+            ids="|".join(qids[:5]), props="claims|labels",
+        )
+    except Exception:
+        return None
+
+    entities = ent_data.get("entities", {})
+    for qid in qids[:5]:
+        ent = entities.get(qid) or {}
+        p839 = [
+            c["mainsnak"]["datavalue"]["value"]
+            for c in ent.get("claims", {}).get("P839", [])
+            if isinstance(c.get("mainsnak", {}).get("datavalue", {}).get("value"), str)
+        ]
+        if p839:
+            imslp_id = p839[0].strip().replace(" ", "_")
+            return {
+                "score_title": "IMSLP — Partitions complètes (domaine public)",
+                "score_source": "IMSLP",
+                "score_url": "https://imslp.org/wiki/" + quote(imslp_id, safe="_(),.-:/'"),
+                "notes": f"Résolu automatiquement via Wikidata ({qid} · P839)",
+            }
+    return None
+
+
+def add_creation_score(
+    conn: Any,
+    creation_id: int,
+    creation_slug: str,
+    *,
+    score_title: str,
+    score_source: str = "Autre",
+    score_url: str = "",
+    pdf_bytes: bytes | None = None,
+    pdf_original_name: str = "",
+    abc_notation: str = "",
+    notes: str = "",
+) -> int:
+    title = (score_title or "").strip() or "Partition"
+    url = (score_url or "").strip()
+    abc = (abc_notation or "").strip()
+    saved_pdf: str | None = None
+
+    if pdf_bytes:
+        if not pdf_original_name.lower().endswith(".pdf"):
+            raise ValueError("Seuls les fichiers PDF (.pdf) sont acceptés.")
+        score_dir = CREATION_SCORE_DIR / creation_slug
+        score_dir.mkdir(parents=True, exist_ok=True)
+        saved_pdf = f"{uuid.uuid4().hex[:12]}.pdf"
+        (score_dir / saved_pdf).write_bytes(pdf_bytes)
+        if not score_source or score_source == "Autre":
+            score_source = "PDF"
+
+    if not url and not saved_pdf and not abc:
+        raise ValueError("Fournissez une URL de partition, un fichier PDF ou une notation ABC.")
+
+    cur = conn.execute(
+        """INSERT INTO dim_creation_score
+           (creation_id, score_title, score_source, score_url, pdf_filename, abc_notation, notes)
+           VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING score_id""",
+        (
+            int(creation_id), title, (score_source or "Autre").strip(),
+            url or None, saved_pdf, abc or None, (notes or "").strip() or None,
+        ),
+    )
+    sid = cur.fetchone()[0]
+    conn.commit()
+    return sid
+
+
+def delete_creation_score(conn: Any, score_id: int, creation_slug: str) -> bool:
+    row = conn.execute(
+        "SELECT pdf_filename FROM dim_creation_score WHERE score_id = ?", (int(score_id),)
+    ).fetchone()
+    if row and row["pdf_filename"]:
+        pdf_path = CREATION_SCORE_DIR / creation_slug / row["pdf_filename"]
+        if pdf_path.exists():
+            pdf_path.unlink()
+    cur = conn.execute("DELETE FROM dim_creation_score WHERE score_id = ?", (int(score_id),))
+    conn.commit()
+    return cur.rowcount > 0
 
 
 def get_creation(conn: Any, creation_slug: str) -> dict[str, Any] | None:
@@ -471,6 +621,17 @@ def get_creation(conn: Any, creation_slug: str) -> dict[str, Any] | None:
         re.sub(r"^(?:[-•*]\s+|\d+[.)]\s+)", "", l.strip()).strip()
         for l in (cr.get("tracklist_or_parts") or "").splitlines()
         if l.strip()
+    ]
+    scores = conn.execute(
+        "SELECT * FROM dim_creation_score WHERE creation_id = ? ORDER BY score_id ASC",
+        (cr_id,),
+    ).fetchall()
+    cr["scores"] = [
+        {
+            **dict(s),
+            "pdf_path": f"scores/creations/{creation_slug}/{s['pdf_filename']}" if s["pdf_filename"] else None,
+        }
+        for s in scores
     ]
     return cr
 
@@ -524,12 +685,13 @@ def get_creation_primary_photo(conn: Any, creation_slug: str) -> str | None:
 def delete_creation(conn: Any, creation_id: int) -> None:
     row = conn.execute("SELECT creation_slug FROM dim_creation WHERE creation_id = ?", (creation_id,)).fetchone()
     if row:
-        photo_dir = CREATION_PHOTO_DIR / row[0]
-        if photo_dir.exists():
-            import shutil
-            shutil.rmtree(photo_dir, ignore_errors=True)
+        import shutil
+        for folder in (CREATION_PHOTO_DIR / row[0], CREATION_SCORE_DIR / row[0]):
+            if folder.exists():
+                shutil.rmtree(folder, ignore_errors=True)
     from .relation_service import delete_entity_relations
     delete_entity_relations(conn, "creation", creation_id)
+    conn.execute("DELETE FROM dim_creation_score WHERE creation_id = ?", (creation_id,))
     conn.execute("DELETE FROM dim_creation_photo WHERE creation_id = ?", (creation_id,))
     conn.execute("DELETE FROM dim_creation_location WHERE creation_id = ?", (creation_id,))
     conn.execute("DELETE FROM dim_creation WHERE creation_id = ?", (creation_id,))

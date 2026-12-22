@@ -59,6 +59,9 @@ Influence, postérité et place dans l'histoire de la culture...
 === PISTES / PARTIES ===
 (Optionnel : pour un album, un opéra, une messe, une symphonie ou un cycle, lister les pistes, mouvements ou actes, un par ligne commençant par - )
 
+=== PARTITION ABC ===
+(Optionnel : uniquement pour une œuvre musicale classique célèbre dont tu connais avec certitude le thème principal — incipit de 4 à 8 mesures en notation ABC valide avec X:1, T:, M:, L:, K:, suivi des notes ; sinon laisser vide)
+
 === LIEUX ===
 Ville, Région, Pays, primary
 

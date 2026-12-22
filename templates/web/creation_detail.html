@@ -112,6 +112,100 @@
 </section>
 {% endif %}
 
+<!-- Partitions (IMSLP, PDF intégré, Portée interactive + audio abcjs) -->
+{% if creation.creation_category == 'musique' or creation.scores %}
+<section class="panel" id="creation-scores-panel">
+    <div class="panel-head" style="display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap;">
+        <div>
+            <h2>🎼 Partitions & Portée musicale</h2>
+            <span>{{ creation.scores|length }} partition{% if creation.scores|length != 1 %}s{% endif %}</span>
+        </div>
+        {% if is_editor %}
+        <button type="button" class="event-search-web-btn" id="cr-find-imslp-btn" title="Chercher automatiquement la partition domaine public sur IMSLP via Wikidata (P839)" style="width:auto;flex:0 0 auto;padding:.22rem .65rem;font-size:.78rem;line-height:1.2;white-space:nowrap;">🔍 Trouver sur IMSLP</button>
+        {% endif %}
+    </div>
+    <div class="options-body">
+        {% if creation.scores %}
+        <div style="display:flex;flex-direction:column;gap:.85rem;">
+            {% for sc in creation.scores %}
+            <div style="padding:.75rem .9rem;border-radius:10px;border:1px solid rgba(15,23,42,.1);background:rgba(255,255,255,.85);">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap;">
+                    <div style="font-weight:700;">
+                        <span>🎼 {{ sc.score_title }}</span>
+                        {% if sc.score_source %}<span class="badge" style="margin-left:.35rem;font-size:.74rem;">{{ sc.score_source }}</span>{% endif %}
+                    </div>
+                    <div style="display:flex;gap:.4rem;align-items:center;">
+                        {% if sc.score_url %}
+                        <a href="{{ sc.score_url }}" target="_blank" rel="noopener" class="secondary-button inline-button" style="width:auto;padding:.22rem .6rem;font-size:.78rem;">🔗 Ouvrir ↗</a>
+                        {% endif %}
+                        {% if sc.pdf_path %}
+                        <a href="{{ url_for('static', filename=sc.pdf_path) }}" target="_blank" rel="noopener" class="secondary-button inline-button" style="width:auto;padding:.22rem .6rem;font-size:.78rem;">📄 PDF ↗</a>
+                        <button type="button" class="secondary-button inline-button sc-toggle-pdf-btn" data-target="sc-pdf-{{ sc.score_id }}" style="width:auto;padding:.22rem .6rem;font-size:.78rem;">👁️ Aperçu PDF</button>
+                        {% elif sc.score_url and sc.score_url.lower().endswith('.pdf') %}
+                        <button type="button" class="secondary-button inline-button sc-toggle-pdf-btn" data-target="sc-pdf-{{ sc.score_id }}" style="width:auto;padding:.22rem .6rem;font-size:.78rem;">👁️ Aperçu PDF</button>
+                        {% endif %}
+                        {% if is_editor %}
+                        <button type="button" class="sc-del-btn" data-score-id="{{ sc.score_id }}" title="Supprimer cette partition" style="width:24px;height:24px;min-width:24px;padding:0;border-radius:999px;border:1px solid rgba(15,23,42,.15);background:transparent;cursor:pointer;font-size:.75rem;">✕</button>
+                        {% endif %}
+                    </div>
+                </div>
+                {% if sc.notes %}<p style="margin:.3rem 0 0;font-size:.82rem;opacity:.75;">{{ sc.notes }}</p>{% endif %}
+
+                {% if sc.pdf_path or (sc.score_url and sc.score_url.lower().endswith('.pdf')) %}
+                {% set pdf_src = url_for('static', filename=sc.pdf_path) if sc.pdf_path else sc.score_url %}
+                <div id="sc-pdf-{{ sc.score_id }}" style="display:none;margin-top:.65rem;">
+                    <iframe src="{{ pdf_src }}" style="width:100%;height:560px;border:1px solid rgba(15,23,42,.12);border-radius:8px;background:#fff;" title="{{ sc.score_title }}"></iframe>
+                </div>
+                {% endif %}
+
+                {% if sc.abc_notation %}
+                <div class="abc-score-wrap" data-score-id="{{ sc.score_id }}" style="margin-top:.65rem;">
+                    <script type="text/plain" class="abc-source">{{ sc.abc_notation }}</script>
+                    <div id="abc-paper-{{ sc.score_id }}" style="overflow-x:auto;background:#fff;border-radius:8px;padding:.4rem;border:1px solid rgba(15,23,42,.08);"></div>
+                    <div id="abc-audio-{{ sc.score_id }}" style="margin-top:.4rem;"></div>
+                </div>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p style="opacity:.65;margin:0 0 .75rem;">Aucune partition enregistrée. Cliquez sur <strong>🔍 Trouver sur IMSLP</strong> ou ajoutez un lien, un PDF ou une notation ABC ci-dessous.</p>
+        {% endif %}
+
+        {% if is_editor %}
+        <details style="margin-top:.85rem;padding-top:.75rem;border-top:1px solid rgba(15,23,42,.08);">
+            <summary style="cursor:pointer;font-weight:700;font-size:.9rem;">➕ Ajouter une partition (IMSLP / Lien / PDF / Notation ABC)</summary>
+            <form id="cr-add-score-form" enctype="multipart/form-data" style="display:flex;flex-direction:column;gap:.55rem;margin-top:.65rem;">
+                <div style="display:flex;gap:.5rem;flex-wrap:wrap;">
+                    <input type="text" name="score_title" required placeholder="Titre (ex: Partition complète, Incipit thème principal)" style="flex:2 1 220px;">
+                    <select name="score_source" style="width:auto;flex:0 0 auto;">
+                        <option value="IMSLP">IMSLP</option>
+                        <option value="CPDL">CPDL (Chœur)</option>
+                        <option value="Gallica">Gallica / BnF</option>
+                        <option value="Wikimedia Commons">Wikimedia Commons</option>
+                        <option value="PDF">PDF</option>
+                        <option value="ABC">Notation ABC</option>
+                        <option value="Autre">Autre</option>
+                    </select>
+                </div>
+                <div style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;">
+                    <input type="url" name="score_url" placeholder="URL IMSLP / CPDL / PDF (optionnel)" style="flex:1 1 260px;">
+                    <label style="font-size:.82rem;display:inline-flex;align-items:center;gap:.35rem;">
+                        📄 Uploader un PDF : <input type="file" name="pdf_file" accept=".pdf,application/pdf">
+                    </label>
+                </div>
+                <textarea name="abc_notation" rows="4" placeholder="Notation ABC optionnelle pour afficher la portée interactive + lecteur audio (ex:&#10;X:1&#10;T:Thème&#10;M:4/4&#10;L:1/8&#10;K:C&#10;C2 E2 G2 c2 | B2 G2 E4 |)" style="font-family:monospace;font-size:.82rem;"></textarea>
+                <div style="display:flex;gap:.5rem;align-items:center;">
+                    <input type="text" name="notes" placeholder="Notes (édition, instrumentation…)" style="flex:1;">
+                    <button type="submit" class="secondary-button inline-button" style="width:auto;flex:0 0 auto;padding:.45rem .9rem;">💾 Enregistrer la partition</button>
+                </div>
+            </form>
+        </details>
+        {% endif %}
+    </div>
+</section>
+{% endif %}
+
 <!-- Créateurs / Artistes associés -->
 {% if related_persons or is_editor %}
 <section class="panel" id="creation-persons-panel">
@@ -263,6 +357,82 @@
 <script>
 (function() {
     var slug = {{ creation.creation_slug|tojson }};
+    var findImslpBtn = document.getElementById('cr-find-imslp-btn');
+    if (findImslpBtn) {
+        findImslpBtn.addEventListener('click', function() {
+            findImslpBtn.disabled = true;
+            findImslpBtn.textContent = '⏳ IMSLP…';
+            fetch('/creations/' + encodeURIComponent(slug) + '/scores/find-imslp', { method: 'POST' })
+                .then(function(r) { return r.json(); })
+                .then(function(d) {
+                    findImslpBtn.disabled = false;
+                    findImslpBtn.textContent = '🔍 Trouver sur IMSLP';
+                    if (d.success) location.reload();
+                    else alert(d.error || 'Aucune partition IMSLP trouvée.');
+                })
+                .catch(function(err) {
+                    findImslpBtn.disabled = false;
+                    findImslpBtn.textContent = '🔍 Trouver sur IMSLP';
+                    alert('❌ ' + err.message);
+                });
+        });
+    }
+    var scoreForm = document.getElementById('cr-add-score-form');
+    if (scoreForm) {
+        scoreForm.addEventListener('submit', function(e) {
+            e.preventDefault();
+            fetch('/creations/' + encodeURIComponent(slug) + '/scores/add', { method: 'POST', body: new FormData(scoreForm) })
+                .then(function(r) { return r.json(); })
+                .then(function(d) { if (d.success) location.reload(); else alert(d.error || 'Erreur'); });
+        });
+    }
+    document.querySelectorAll('.sc-del-btn').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            if (!confirm('Supprimer cette partition ?')) return;
+            fetch('/creations/' + encodeURIComponent(slug) + '/scores/' + btn.dataset.scoreId + '/delete', { method: 'POST' })
+                .then(function() { location.reload(); });
+        });
+    });
+    document.querySelectorAll('.sc-toggle-pdf-btn').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            var el = document.getElementById(btn.dataset.target);
+            if (!el) return;
+            el.style.display = (el.style.display === 'none') ? '' : 'none';
+        });
+    });
+
+    /* Interactive sheet music + synthesized audio via abcjs (loaded only if ABC scores exist) */
+    var abcWraps = document.querySelectorAll('.abc-score-wrap');
+    if (abcWraps.length) {
+        var css = document.createElement('link');
+        css.rel = 'stylesheet';
+        css.href = 'https://cdn.jsdelivr.net/npm/abcjs@6.4.4/abcjs-audio.css';
+        document.head.appendChild(css);
+        var sc = document.createElement('script');
+        sc.src = 'https://cdn.jsdelivr.net/npm/abcjs@6.4.4/dist/abcjs-basic-min.js';
+        sc.onload = function() {
+            if (!window.ABCJS) return;
+            abcWraps.forEach(function(wrap) {
+                var sid = wrap.dataset.scoreId;
+                var srcEl = wrap.querySelector('.abc-source');
+                if (!srcEl) return;
+                var abcText = srcEl.textContent || '';
+                var visualObj = window.ABCJS.renderAbc('abc-paper-' + sid, abcText, { responsive: 'resize' });
+                if (visualObj && visualObj[0] && window.ABCJS.synth && window.ABCJS.synth.supportsAudio()) {
+                    var synthControl = new window.ABCJS.synth.SynthController();
+                    synthControl.load('#abc-audio-' + sid, null, {
+                        displayLoop: true, displayRestart: true, displayPlay: true, displayProgress: true, displayWarp: true
+                    });
+                    var createSynth = new window.ABCJS.synth.CreateSynth();
+                    createSynth.init({ visualObj: visualObj[0] }).then(function() {
+                        synthControl.setTune(visualObj[0], false);
+                    }).catch(function() {});
+                }
+            });
+        };
+        document.head.appendChild(sc);
+    }
+
     var perForm = document.getElementById('cr-add-person-form');
     if (perForm) {
         perForm.addEventListener('submit', function(e) {

@@ -12011,6 +12011,20 @@ def creation_import() -> Response:
         auto_link_person_creations(conn, creation_id=creation_id)
     except Exception:
         pass
+    # Auto-resolve IMSLP public domain score via Wikidata P839 for musical creations
+    if data.get("creation_category") == "musique":
+        try:
+            existing_imslp = conn.execute(
+                "SELECT 1 FROM dim_creation_score WHERE creation_id = ? AND score_source = 'IMSLP' LIMIT 1",
+                (creation_id,),
+            ).fetchone()
+            if not existing_imslp:
+                from .services.creation_service import add_creation_score, resolve_imslp_score
+                imslp = resolve_imslp_score(data["creation_name"], data.get("creator_text") or "")
+                if imslp:
+                    add_creation_score(conn, creation_id, data["creation_slug"], **imslp)
+        except Exception:
+            pass
     return jsonify({
         "success": True,
         "creation_name": data["creation_name"],
@@ -12036,6 +12050,72 @@ def creation_delete(creation_slug: str) -> Response:
     log_action("delete", "creation", creation_slug, f"Création '{cr['creation_name']}' supprimée")
     flash(f"Création « {cr['creation_name']} » supprimée.", "success")
     return redirect(url_for("web.creations_list"))
+
+
+@web.route("/creations/<creation_slug>/scores/add", methods=["POST"])
+@editor_required
+def creation_score_add(creation_slug: str) -> Response:
+    from .db import get_db
+    from .services.creation_service import add_creation_score, get_creation
+
+    conn = get_db()
+    cr = get_creation(conn, creation_slug)
+    if cr is None:
+        return jsonify({"success": False, "error": "Création introuvable."}), 404
+
+    pdf_file = request.files.get("pdf_file")
+    pdf_bytes = pdf_file.read() if (pdf_file and pdf_file.filename) else None
+    pdf_name = pdf_file.filename if (pdf_file and pdf_file.filename) else ""
+    try:
+        sid = add_creation_score(
+            conn, cr["creation_id"], creation_slug,
+            score_title=request.form.get("score_title", ""),
+            score_source=request.form.get("score_source", "Autre"),
+            score_url=request.form.get("score_url", ""),
+            pdf_bytes=pdf_bytes,
+            pdf_original_name=pdf_name,
+            abc_notation=request.form.get("abc_notation", ""),
+            notes=request.form.get("notes", ""),
+        )
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    return jsonify({"success": True, "score_id": sid})
+
+
+@web.route("/creations/<creation_slug>/scores/<int:score_id>/delete", methods=["POST"])
+@editor_required
+def creation_score_delete(creation_slug: str, score_id: int) -> Response:
+    from .db import get_db
+    from .services.creation_service import delete_creation_score
+
+    conn = get_db()
+    return jsonify({"success": True, "deleted": delete_creation_score(conn, score_id, creation_slug)})
+
+
+@web.route("/creations/<creation_slug>/scores/find-imslp", methods=["POST"])
+@editor_required
+def creation_score_find_imslp(creation_slug: str) -> Response:
+    from .db import get_db
+    from .services.creation_service import add_creation_score, get_creation, resolve_imslp_score
+
+    conn = get_db()
+    cr = get_creation(conn, creation_slug)
+    if cr is None:
+        return jsonify({"success": False, "error": "Création introuvable."}), 404
+
+    found = resolve_imslp_score(cr["creation_name"], cr.get("creator_text") or "")
+    if not found:
+        return jsonify({"success": False, "error": "Aucune page IMSLP (Wikidata P839) trouvée pour cette œuvre."})
+
+    existing = conn.execute(
+        "SELECT score_id FROM dim_creation_score WHERE creation_id = ? AND score_url = ? LIMIT 1",
+        (cr["creation_id"], found["score_url"]),
+    ).fetchone()
+    if existing:
+        return jsonify({"success": True, "already_exists": True, "score_url": found["score_url"]})
+
+    sid = add_creation_score(conn, cr["creation_id"], creation_slug, **found)
+    return jsonify({"success": True, "score_id": sid, "score_url": found["score_url"]})
 
 
 @web.route("/creations/<creation_slug>/photos/upload", methods=["POST"])
