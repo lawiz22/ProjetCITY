@@ -12126,6 +12126,51 @@ def creation_import() -> Response:
 
     log_action("import", "creation", data["creation_slug"], f"Création importée: {data['creation_name']}")
     photo_status = _auto_import_creation_photo(conn, creation_id, data)
+
+    # Optional: auto-generate & import missing creator in dim_person before linking
+    created_person = None
+    if request.form.get("auto_create_creator") == "on" and data.get("creator_text"):
+        try:
+            from .services.ai_service import generate_city, load_prompt, load_settings, resolve_provider
+            from .services.person_service import import_person, parse_person_text
+            from .services.relation_service import _match_person_in_list
+
+            creator_name = (request.form.get("creator_override") or data["creator_text"].split(",")[0]).strip()
+            all_persons = [
+                dict(r) for r in conn.execute("SELECT person_id, person_name, person_slug FROM dim_person").fetchall()
+            ]
+            if creator_name and not _match_person_in_list(creator_name, all_persons):
+                provider = resolve_provider()
+                settings = load_settings(provider)
+                api_key = settings.get("api_key", "")
+                model = (request.form.get("model") or "").strip() or settings.get("model", "gpt-4.1-mini")
+                if api_key:
+                    p_res = generate_city(
+                        api_key, model, creator_name, load_prompt("person_data.txt"),
+                        max_tokens=4000, temperature=0.3, provider=provider, lab_step=True,
+                    )
+                    if p_res.get("success") and p_res.get("reply"):
+                        p_data = parse_person_text(p_res["reply"])
+                        p_data["source_text"] = p_res["reply"]
+                        pid = import_person(conn, p_data)
+                        p_photo_status = _auto_import_person_photo(
+                            conn, pid, p_data["person_slug"], p_data["person_name"],
+                            person_category=p_data.get("person_category") or "",
+                            birth_year=p_data.get("birth_year"),
+                            birth_country=p_data.get("birth_country") or "",
+                        )
+                        log_action("import", "person", p_data["person_slug"],
+                                   f"Créateur auto-importé avec création: {p_data['person_name']}")
+                        created_person = {
+                            "person_name": p_data["person_name"],
+                            "person_slug": p_data["person_slug"],
+                            "photo_status": p_photo_status,
+                            "redirect": url_for("web.person_detail", person_slug=p_data["person_slug"]),
+                        }
+        except Exception:
+            conn.rollback()
+            current_app.logger.exception("Auto-create person failed for creation %s", creation_id)
+
     try:
         auto_link_person_creations(conn, creation_id=creation_id)
     except Exception:
@@ -12150,6 +12195,7 @@ def creation_import() -> Response:
         "creation_slug": data["creation_slug"],
         "creation_id": creation_id,
         "photo_status": photo_status,
+        "created_person": created_person,
         "redirect": url_for("web.creation_detail", creation_slug=data["creation_slug"]),
     })
 
@@ -12344,6 +12390,32 @@ def creation_photo_import_web(creation_slug: str) -> Response:
         if res.get("success"):
             imported += 1
     return jsonify({"success": True, "imported": imported})
+
+
+@web.route("/ai-lab/check-person")
+@editor_required
+def ai_lab_check_person() -> Response:
+    """Check whether a person/creator already exists in dim_person."""
+    from .db import get_db
+    from .services.relation_service import _match_person_in_list
+
+    name = (request.args.get("name") or "").strip()
+    if not name or len(name) < 2:
+        return jsonify({"exists": False, "name": name})
+    conn = get_db()
+    all_persons = [
+        dict(r) for r in conn.execute("SELECT person_id, person_name, person_slug FROM dim_person").fetchall()
+    ]
+    match = _match_person_in_list(name, all_persons)
+    if match:
+        return jsonify({
+            "exists": True,
+            "name": name,
+            "person_name": match["person_name"],
+            "person_slug": match["person_slug"],
+            "person_url": url_for("web.person_detail", person_slug=match["person_slug"]),
+        })
+    return jsonify({"exists": False, "name": name})
 
 
 @web.route("/ai-lab/suggest-creation", methods=["POST"])

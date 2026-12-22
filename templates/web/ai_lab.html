@@ -840,6 +840,7 @@
             <div class="ai-lab-field">
                 <label class="opt-label" for="ai-creation-input">Titre de la création (œuvre, opéra, messe, album, livre, tableau, film…)</label>
                 <input type="text" id="ai-creation-input" class="opt-input" placeholder="ex: Messe en si mineur (J.S. Bach), Les Nymphéas (Monet), The Dark Side of the Moon (Pink Floyd)" spellcheck="false">
+                <div id="cr-creator-check-box" style="display:none;margin-top:.45rem;padding:.45rem .7rem;border-radius:8px;font-size:.84rem;"></div>
             </div>
             <div class="ai-lab-field">
                 <label class="opt-label" for="ai-creation-prompt">Prompt (modifiable)</label>
@@ -5800,6 +5801,7 @@
                                     if (promptEl && promptEl.value.includes('{CITY_INPUT}')) {
                                         promptEl.value = promptEl.value.replace('{CITY_INPUT}', name);
                                     }
+                                    if (typeof cfg.onInputUpdated === 'function') cfg.onInputUpdated(name);
                                     if (stepPanel) stepPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
                                 });
                             } else {
@@ -5838,6 +5840,7 @@
                                 resArea.value = d.reply;
                                 if (d.tokens_total !== undefined && tokenEl) tokenEl.textContent = d.tokens_total;
                                 if (checkEl) checkEl.classList.add('visible');
+                                if (typeof cfg.onGenerated === 'function') cfg.onGenerated(d.reply);
                             } else {
                                 resArea.value = '❌ ERREUR : ' + (d.error || 'Erreur');
                             }
@@ -5871,6 +5874,7 @@
                     importRes.textContent = 'Importation…';
                     var fd = new FormData();
                     fd.append(cfg.importField, txt);
+                    if (typeof cfg.fillImportFd === 'function') cfg.fillImportFd(fd);
                     fetch(cfg.importUrl, { method: 'POST', body: fd })
                         .then(function(r) { return r.json(); })
                         .then(function(d) {
@@ -5888,6 +5892,13 @@
                                 };
                                 if (d.photo_status && photoMsgs[d.photo_status]) {
                                     importRes.append(document.createElement('br'), photoMsgs[d.photo_status]);
+                                }
+                                if (d.created_person) {
+                                    var pSpan = document.createElement('div');
+                                    pSpan.style.marginTop = '.35rem';
+                                    pSpan.innerHTML = '🧑 Créateur créé et associé : <strong>' + String(d.created_person.person_name).replace(/</g, '&lt;') + '</strong> · '
+                                        + '<a href="' + d.created_person.redirect + '" target="_blank" rel="noopener" style="color:inherit;font-weight:700;">→ Voir le personnage ↗</a>';
+                                    importRes.appendChild(pSpan);
                                 }
                             } else {
                                 importRes.className = 'opt-test-result opt-test-error';
@@ -5941,6 +5952,51 @@
             importLabel: '📥 Importer l\'invention', nameKey: 'invention_name'
         });
 
+        var crCreatorBox = document.getElementById('cr-creator-check-box');
+        var crInputEl = document.getElementById('ai-creation-input');
+        var crCheckTimer = null;
+        function extractCreatorFromTitle(val) {
+            var m = String(val || '').match(/\(([^()]{3,80})\)\s*$/);
+            return m ? m[1].trim() : '';
+        }
+        function checkCreationCreator(creatorName) {
+            if (!crCreatorBox) return;
+            creatorName = (creatorName || '').trim();
+            if (!creatorName || /^\d{3,4}/.test(creatorName)) {
+                crCreatorBox.style.display = 'none';
+                crCreatorBox.innerHTML = '';
+                return;
+            }
+            fetch('/ai-lab/check-person?name=' + encodeURIComponent(creatorName))
+                .then(function(r) { return r.json(); })
+                .then(function(d) {
+                    crCreatorBox.style.display = '';
+                    if (d.exists) {
+                        crCreatorBox.style.background = 'rgba(22,163,74,.1)';
+                        crCreatorBox.style.border = '1px solid rgba(22,163,74,.3)';
+                        crCreatorBox.innerHTML = '✅ Créateur déjà dans la BD : <a href="' + d.person_url + '" target="_blank" rel="noopener" style="font-weight:700;text-decoration:underline;color:#15803d;">' + String(d.person_name).replace(/</g, '&lt;') + ' ↗</a> (sera associé automatiquement)';
+                    } else {
+                        crCreatorBox.style.background = 'rgba(217,119,6,.1)';
+                        crCreatorBox.style.border = '1px solid rgba(217,119,6,.35)';
+                        var safeName = String(creatorName).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+                        crCreatorBox.innerHTML = '<label style="display:flex;align-items:center;gap:.45rem;cursor:pointer;margin:0;">'
+                            + '<input type="checkbox" id="cr-auto-create-creator" checked style="width:auto;">'
+                            + '<span>🧑 <strong>' + safeName + '</strong> n\'est pas encore dans la BD — créer et associer sa fiche automatiquement lors de l\'import</span>'
+                            + '<input type="hidden" id="cr-creator-override" value="' + safeName + '">'
+                            + '</label>';
+                    }
+                })
+                .catch(function() {});
+        }
+        if (crInputEl) {
+            crInputEl.addEventListener('input', function() {
+                clearTimeout(crCheckTimer);
+                crCheckTimer = setTimeout(function() {
+                    checkCreationCreator(extractCreatorFromTitle(crInputEl.value));
+                }, 400);
+            });
+        }
+
         wireEntityTab({
             tabName: 'creation', deepParam: 'creation',
             suggestBtnId: 'cr-suggest-btn', suggestResId: 'cr-suggest-result',
@@ -5950,6 +6006,22 @@
                 fd.append('subcategory', document.getElementById('cr-suggest-subcategory').value);
                 fd.append('period', document.getElementById('cr-suggest-period').value);
                 fd.append('creator', document.getElementById('cr-suggest-creator').value);
+            },
+            onInputUpdated: function(val) {
+                checkCreationCreator(extractCreatorFromTitle(val));
+            },
+            onGenerated: function(reply) {
+                var m = String(reply || '').match(/^CREATOR\s*=\s*["'](.+?)["']/m);
+                if (m && m[1]) checkCreationCreator(m[1].split(',')[0].trim());
+            },
+            fillImportFd: function(fd) {
+                var cb = document.getElementById('cr-auto-create-creator');
+                var ov = document.getElementById('cr-creator-override');
+                if (cb && cb.checked) {
+                    fd.append('auto_create_creator', 'on');
+                    if (ov && ov.value) fd.append('creator_override', ov.value);
+                    ProjetCityAI.append(fd);
+                }
             },
             inputId: 'ai-creation-input', promptId: 'ai-creation-prompt',
             genBtnId: 'ai-creation-generate', genLabel: '🚀 Générer la création',
