@@ -454,6 +454,8 @@ _RECENT_ENTITY_TYPES = {
     "event": {"emoji": "📅", "label": "Événement", "color": "#e67e22"},
     "person": {"emoji": "🧑", "label": "Personnage", "color": "#8e44ad"},
     "monument": {"emoji": "🏛️", "label": "Monument", "color": "#27ae60"},
+    "invention": {"emoji": "💡", "label": "Invention", "color": "#d97706"},
+    "creation": {"emoji": "🎨", "label": "Création", "color": "#9333ea"},
     "legend": {"emoji": "📜", "label": "Légende", "color": "#c0392b"},
     "country": {"emoji": "🌍", "label": "Pays", "color": "#16a085"},
     "region": {"emoji": "🗺️", "label": "Région", "color": "#2980b9"},
@@ -515,6 +517,28 @@ def recent_additions() -> str:
             FROM dim_monument m
             LEFT JOIN app_user au ON au.user_id = m.created_by_user_id
         """),
+        ("invention", """
+            SELECT 'invention' AS entity_type, i.invention_slug AS entity_slug,
+                   i.invention_name AS entity_name,
+                   COALESCE(CAST(i.invention_year AS TEXT), i.invention_category) AS location_label,
+                   i.summary AS description,
+                   i.created_at, i.updated_at,
+                   COALESCE(au.display_name, au.username) AS created_by_name,
+                   (SELECT ph.filename FROM dim_invention_photo ph WHERE ph.invention_id = i.invention_id AND ph.is_primary = TRUE LIMIT 1) AS photo_filename
+            FROM dim_invention i
+            LEFT JOIN app_user au ON au.user_id = i.created_by_user_id
+        """),
+        ("creation", """
+            SELECT 'creation' AS entity_type, cr.creation_slug AS entity_slug,
+                   cr.creation_name AS entity_name,
+                   COALESCE(CAST(cr.creation_year AS TEXT), cr.creation_category) AS location_label,
+                   cr.summary AS description,
+                   cr.created_at, cr.updated_at,
+                   COALESCE(au.display_name, au.username) AS created_by_name,
+                   (SELECT ph.filename FROM dim_creation_photo ph WHERE ph.creation_id = cr.creation_id AND ph.is_primary = TRUE LIMIT 1) AS photo_filename
+            FROM dim_creation cr
+            LEFT JOIN app_user au ON au.user_id = cr.created_by_user_id
+        """),
         ("legend", """
             SELECT 'legend' AS entity_type, l.legend_slug AS entity_slug,
                    l.legend_name AS entity_name,
@@ -565,18 +589,20 @@ def recent_additions() -> str:
     # Photo subdirectory mapping
     _PHOTO_SUBDIRS = {
         "city": "cities", "event": "events", "person": "persons",
-        "monument": "monuments", "legend": "legends",
-        "country": "countries", "region": "regions",
+        "monument": "monuments", "invention": "inventions", "creation": "creations",
+        "legend": "legends", "country": "countries", "region": "regions",
     }
     _DETAIL_ROUTES = {
         "city": "web.city_detail", "event": "web.event_detail",
         "person": "web.person_detail", "monument": "web.monument_detail",
+        "invention": "web.invention_detail", "creation": "web.creation_detail",
         "legend": "web.legend_detail", "country": "web.country_detail",
         "region": "web.region_detail",
     }
     _SLUG_PARAMS = {
         "city": "city_slug", "event": "event_slug",
         "person": "person_slug", "monument": "monument_slug",
+        "invention": "invention_slug", "creation": "creation_slug",
         "legend": "legend_slug", "country": "country_slug",
         "region": "region_slug",
     }
@@ -599,6 +625,8 @@ def recent_additions() -> str:
         "(SELECT COUNT(*) FROM dim_event) AS event_count, "
         "(SELECT COUNT(*) FROM dim_person) AS person_count, "
         "(SELECT COUNT(*) FROM dim_monument) AS monument_count, "
+        "(SELECT COUNT(*) FROM dim_invention) AS invention_count, "
+        "(SELECT COUNT(*) FROM dim_creation) AS creation_count, "
         "(SELECT COUNT(*) FROM dim_legend) AS legend_count, "
         "(SELECT COUNT(*) FROM dim_country) AS country_count, "
         "(SELECT COUNT(*) FROM dim_region) AS region_count"
