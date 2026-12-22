@@ -1,37 +1,136 @@
 {% extends 'web/base.html' %}
 {% from 'web/_ai_provider_picker.html' import ai_provider_picker %}
+{% block hero_bar %}{% endblock %}
 
 {% block content %}
 
-<!-- Header with logo (switches with the selected provider) -->
-<div class="ailab-header">
-    <img src="{{ url_for('static', filename='images/mammouth_logo.svg') }}" alt="Mammouth AI" class="ailab-logo" data-ai-logo>
-    <div>
-        <h2 class="ailab-title">AI Lab</h2>
-        <span class="ailab-subtitle">Génération automatique via <span data-ai-label>Mammouth AI</span></span>
-    </div>
-</div>
+<style>
+.ailab-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .85rem 1.25rem;
+    flex-wrap: wrap;
+    padding: .55rem .95rem;
+    margin: 0 0 .65rem;
+    border-radius: 14px;
+    background: rgba(255, 253, 248, .88);
+    border: 1px solid rgba(15, 23, 42, .08);
+    box-shadow: 0 4px 16px rgba(15, 23, 42, .04);
+}
+.ailab-brand {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+}
+.ailab-brand .ailab-logo {
+    width: 56px;
+    height: 56px;
+    border-radius: 13px;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, .12);
+    flex-shrink: 0;
+}
+.ailab-brand-title {
+    margin: 0;
+    font-family: 'Cinzel', 'Playfair Display', 'Didot', Georgia, serif;
+    font-size: 1.55rem;
+    font-weight: 700;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    line-height: 1.05;
+    color: #1f2937;
+}
+.ailab-brand-sub {
+    display: block;
+    font-size: .74rem;
+    letter-spacing: .04em;
+    color: #6b7280;
+    margin-top: .15rem;
+}
+.ailab-controls {
+    display: flex;
+    align-items: center;
+    gap: .65rem;
+    flex-wrap: wrap;
+    margin-left: auto;
+}
+.ailab-controls .ai-picker {
+    display: flex;
+    align-items: center;
+    gap: .4rem;
+    margin: 0;
+}
+.ailab-controls .ai-picker select {
+    padding: .3rem .55rem;
+    font-size: .8rem;
+    height: 32px;
+    min-height: 32px;
+    border-radius: 8px;
+}
+.ailab-controls .ai-picker-model {
+    max-width: 260px;
+}
+.ailab-token-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    padding: .22rem .55rem;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, .04);
+    border: 1px solid rgba(15, 23, 42, .08);
+    font-size: .73rem;
+    color: #64748b;
+    white-space: nowrap;
+}
+.ailab-token-chip .token-label {
+    font-size: .68rem;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    opacity: .75;
+}
+.ailab-token-chip .token-value {
+    font-size: .76rem;
+    font-weight: 700;
+    color: #475569;
+    font-variant-numeric: tabular-nums;
+}
+.ailab-token-chip .token-reset {
+    background: none;
+    border: none;
+    padding: 0 .1rem;
+    margin: 0;
+    font-size: .76rem;
+    color: #94a3b8;
+    cursor: pointer;
+    line-height: 1;
+}
+.ailab-token-chip .token-reset:hover {
+    color: #1e293b;
+}
+.ailab-tabs {
+    margin-top: 0 !important;
+    margin-bottom: .75rem !important;
+}
+</style>
 
-<!-- Token bar (active provider) -->
-<div class="token-bar">
-    <div class="token-item">
-        <span class="token-label" data-ai-tokens-label>MAMMOUTH Token</span>
-        <span class="token-value" id="token-mammouth" data-ai-tokens>0</span>
-        <button type="button" class="token-reset" id="token-reset-mammouth" title="Réinitialiser">↺</button>
-    </div>
-</div>
-
-<!-- Global configuration (visible from all tabs) -->
-<section class="panel">
-    <div class="options-body ai-lab-body" style="padding:.75rem 1rem;">
-        <div class="ai-lab-top-row" style="gap:1rem;align-items:flex-end;">
-            <div class="ai-lab-field" style="flex:1 1 auto;">
-                <label class="opt-label" for="ai-api-select">API &amp; modèle</label>
-                {{ ai_provider_picker(provider_id='ai-api-select', model_id='ai-model-select', compact=false, show_logo=false) }}
-            </div>
+<!-- Compact top bar: prominent logo + Art Deco title + compact API/model + discreet token counter -->
+<header class="ailab-topbar">
+    <div class="ailab-brand">
+        <img src="{{ url_for('static', filename='images/mammouth_logo.svg') }}" alt="AI Provider" class="ailab-logo" data-ai-logo>
+        <div>
+            <h2 class="ailab-brand-title">AI Lab</h2>
+            <span class="ailab-brand-sub">via <span data-ai-label>Mammouth AI</span></span>
         </div>
     </div>
-</section>
+    <div class="ailab-controls">
+        {{ ai_provider_picker(provider_id='ai-api-select', model_id='ai-model-select', compact=true, show_logo=false) }}
+        <div class="ailab-token-chip" title="Jetons consommés (fournisseur actif)">
+            <span class="token-label" data-ai-tokens-label>Token</span>
+            <span class="token-value" id="token-mammouth" data-ai-tokens>0</span>
+            <button type="button" class="token-reset" id="token-reset-mammouth" title="Réinitialiser le compteur">↺</button>
+        </div>
+    </div>
+</header>
 
 <!-- AI Lab tabs -->
 <nav class="ailab-tabs">
