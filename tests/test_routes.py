@@ -756,6 +756,31 @@ Huitième album studio de Pink Floyd.
         assert detect_person_achievement_target({"person_category": "science", "summary": "Inventeur et ingénieur électricien détenteur de nombreux brevets."}) == "invention"
         assert detect_person_achievement_target({"person_category": "gouvernance", "summary": "Gouverneur de Trois-Rivières en Nouvelle-France."}) == "event"
 
+    def test_numbered_musical_works_do_not_cross_match(self):
+        from app.services.relation_service import parse_achievements_items
+
+        beethoven_text = (
+            "- Symphonie n° 3 en mi bémol majeur « Héroïque » (op. 55), Vienne (1804) : œuvre majeure.\n"
+            "- Sonate pour piano n° 14 en ut dièse mineur « Clair de lune » (op. 27 n° 2), Vienne (1801) : sonate.\n"
+            "- Fidelio (op. 72), Vienne (1805) : opéra.\n"
+            "- Symphonie n° 5 en ut mineur (op. 67), Vienne (1808) : symphonie.\n"
+            "- Symphonie n° 9 en ré mineur (op. 125), Vienne (1824) : symphonie avec chœur.\n"
+            "- Missa Solemnis en ré majeur (op. 123), Vienne (1823) : messe solennelle."
+        )
+        db_creations = [{
+            "monument_name": "Symphonie n° 9 en ré mineur, op. 125",
+            "monument_slug": "symphonie-n-9-en-re-mineur-op-125",
+            "construction_year": 1824,
+        }]
+        items = parse_achievements_items(beethoven_text, db_creations, [], lambda slug: f"/creations/{slug}")
+        assert len(items) == 6
+        assert items[0]["in_db"] is False  # Symphonie n° 3
+        assert items[1]["in_db"] is False  # Sonate n° 14
+        assert items[2]["in_db"] is False  # Fidelio
+        assert items[3]["in_db"] is False  # Symphonie n° 5
+        assert items[4]["in_db"] is True   # Symphonie n° 9
+        assert items[5]["in_db"] is False  # Missa Solemnis
+
     def test_monument_import_preserves_photo_and_skips_generic(self, client, db_conn, monkeypatch, tmp_path):
         from io import BytesIO
         from unittest.mock import Mock

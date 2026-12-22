@@ -550,10 +550,24 @@ def _semantic_tokens(text: str, *, include_parens: bool = True) -> set[str]:
     source = text if include_parens else _strip_parens(text)
     out: set[str] = set()
     for w in _norm(source).split():
-        if not w or w in _ACH_STOPWORDS or w.isdigit():
+        if not w or w in _ACH_STOPWORDS:
+            continue
+        # Ignore 4-digit calendar years, but keep work/opus numbers (e.g. 3, 5, 9, 14, 55, 125, 232)
+        if w.isdigit() and len(w) == 4 and (1000 <= int(w) <= 2100):
             continue
         out.add(_FR_EN_BUILDING_EQUIV.get(w, w))
     return out
+
+
+_WORK_NUM_RE = re.compile(r"\b(?:n[°o]?|no\.?|#)\s*(\d{1,3})\b", re.IGNORECASE)
+_OPUS_NUM_RE = re.compile(r"\b(?:op\.?|opus|bwv|kv\.?|k\.?|rv|hob\.?)\s*(\d{1,4})\b", re.IGNORECASE)
+
+
+def _extract_work_signatures(text: str) -> tuple[set[str], set[str]]:
+    """Extract numbered work indices (n° 3, No. 9) and catalog/opus numbers (op. 55, BWV 232)."""
+    work_nums = {m.group(1).lstrip("0") or "0" for m in _WORK_NUM_RE.finditer(text or "")}
+    opus_nums = {m.group(1).lstrip("0") or "0" for m in _OPUS_NUM_RE.finditer(text or "")}
+    return work_nums, opus_nums
 
 
 _GENERIC_BUILDING_TOKENS = {
@@ -567,6 +581,14 @@ _GENERIC_BUILDING_TOKENS = {
     "parc", "park", "square", "place", "bank", "banque", "exchange", "office",
     "center", "centre", "county", "comte", "municipal", "municipale", "public",
     "publique", "federal", "federale",
+    # Generic musical / literary / artistic terms (must not match different works alone)
+    "symphonie", "symphony", "sonate", "sonata", "concerto", "messe", "mass", "missa",
+    "cantate", "cantata", "oratorio", "suite", "prelude", "fugue", "nocturne", "etude",
+    "valse", "quatuor", "quartet", "trio", "duo", "op", "opus", "no", "n", "bwv", "kv", "k",
+    "mineur", "majeur", "minor", "major", "do", "ut", "re", "mi", "fa", "sol", "si",
+    "bemol", "diese", "flat", "sharp", "piano", "violon", "violin", "violoncelle", "cello",
+    "orchestre", "orchestra", "choeur", "choir", "pour", "for", "roman", "livre", "book",
+    "film", "album", "tome", "volume", "partie", "part", "acte", "act",
 }
 
 
@@ -576,23 +598,31 @@ def _match_monument_by_tokens(
     *,
     item_years: set[int] | None = None,
 ) -> dict[str, Any] | None:
-    """Flexible bilingual token match between an achievement title and DB monuments."""
+    """Flexible bilingual token match between an achievement title and DB monuments/creations."""
     cleaned_head = _ACH_ACTION_PREFIX_RE.sub("", head_text.strip())
     head_tokens = _semantic_tokens(cleaned_head, include_parens=True)
     short_title = re.split(r"[,(]", cleaned_head, maxsplit=1)[0]
     short_tokens = _semantic_tokens(short_title, include_parens=False) or head_tokens
     if len(head_tokens) < 2:
         return None
+    head_work_nums, head_opus_nums = _extract_work_signatures(cleaned_head)
 
     best: tuple[float, dict[str, Any]] | None = None
     for m in monuments:
-        mon_tokens = _semantic_tokens(m.get("monument_name") or "", include_parens=True)
+        mon_name = m.get("monument_name") or ""
+        mon_tokens = _semantic_tokens(mon_name, include_parens=True)
         if len(mon_tokens) < 2:
+            continue
+        # Reject immediately if numbered works or opus/catalog numbers conflict (e.g. Symphonie n° 3 vs n° 9)
+        mon_work_nums, mon_opus_nums = _extract_work_signatures(mon_name)
+        if head_work_nums and mon_work_nums and not (head_work_nums & mon_work_nums):
+            continue
+        if head_opus_nums and mon_opus_nums and not (head_opus_nums & mon_opus_nums):
             continue
         common = head_tokens & mon_tokens
         if len(common) < 2:
             continue
-        # Must share at least one distinctive proper/location token (not just "palais"+"justice" or "hotel"+"ville")
+        # Must share at least one distinctive proper/location/number token
         if not (common - _GENERIC_BUILDING_TOKENS):
             continue
         mon_recall = len(common) / len(mon_tokens)
