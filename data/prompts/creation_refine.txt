@@ -1,0 +1,11 @@
+Tu es un historien de l'art, musicologue et vérificateur culturel. Enrichis et valide la fiche de création ci-dessous.
+
+RÈGLES ANTI-HALLUCINATION :
+- N'invente AUCUNE date, piste d'album, mouvement, musée ou attribution non documentée.
+- Corrige toute erreur factuelle présente dans la fiche.
+- Respecte STRICTEMENT le format exact (CREATION_NAME, CREATION_DATE, CREATION_YEAR, CREATION_END_YEAR, PERIOD_LABEL, CREATOR, CREATION_CATEGORY, CREATION_SUBCATEGORY, MOVEMENT_STYLE, MEDIUM_OR_FORMAT, LOCATION_KEPT, CREATION_LEVEL, suivi des sections === RÉSUMÉ ===, === DESCRIPTION ===, === HISTOIRE ===, === SIGNIFICATION ===, === PISTES / PARTIES ===, === LIEUX ===).
+
+FICHE À RAFFINER :
+{CITY_INPUT}
+
+Retourne uniquement la fiche complète enrichie dans le même format exact, sans commentaires supplémentaires.

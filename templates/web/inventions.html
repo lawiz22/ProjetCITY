@@ -1,0 +1,163 @@
+{% extends 'web/base.html' %}
+
+{% block content %}
+
+<section class="panel">
+    <div class="panel-head">
+        <div>
+            <h2>💡 Inventions</h2>
+            <span id="inv-dir-count">{{ inventions|length }} invention{% if inventions|length != 1 %}s{% endif %}</span>
+        </div>
+        <div class="dir-controls">
+            <div class="dir-filter">
+                <select id="inv-filter-category">
+                    <option value="">Toutes catégories</option>
+                    {% for cat in categories %}
+                    <option value="{{ cat }}" {% if filters.category == cat %}selected{% endif %}>
+                        {{ category_emojis[cat] }} {{ category_labels[cat] }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="dir-filter">
+                <select id="inv-filter-period">
+                    <option value="">Toutes périodes</option>
+                    {% for pkey, plabel in period_options %}
+                    <option value="{{ pkey }}" {% if filters.period == pkey %}selected{% endif %}>🕰️ {{ plabel }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="dir-filter">
+                <select id="inv-filter-level">
+                    <option value="">Tous niveaux</option>
+                    <option value="1" {% if filters.level == '1' %}selected{% endif %}>⭐ Mondial</option>
+                    <option value="2" {% if filters.level == '2' %}selected{% endif %}>📌 Sectoriel</option>
+                </select>
+            </div>
+            <div class="dir-filter">
+                <input type="text" id="inv-filter-search" placeholder="Rechercher une invention ou un inventeur…" value="{{ filters.search }}">
+            </div>
+            <div class="dir-sort">
+                <label for="inv-sort-select">Trier par</label>
+                <select id="inv-sort-select">
+                    <option value="year-desc">Année ↓ (récent)</option>
+                    <option value="year-asc">Année ↑ (ancien)</option>
+                    <option value="name-asc">Nom A → Z</option>
+                    <option value="name-desc">Nom Z → A</option>
+                </select>
+            </div>
+            <div class="view-switcher" role="group" aria-label="Mode d'affichage">
+                <a class="secondary-button inline-button view-mode-button view-mode-button-large {% if view_mode == 'large' %}is-active{% endif %}" href="{{ url_for('web.inventions_list', view='large') }}" title="Vue gros bloc"><span class="view-mode-icon view-mode-large" aria-hidden="true"></span></a>
+                <a class="secondary-button inline-button view-mode-button view-mode-button-medium {% if view_mode == 'medium' %}is-active{% endif %}" href="{{ url_for('web.inventions_list', view='medium') }}" title="Vue moyen bloc"><span class="view-mode-icon view-mode-medium" aria-hidden="true"></span></a>
+                <a class="secondary-button inline-button view-mode-button view-mode-button-small {% if view_mode == 'small' %}is-active{% endif %}" href="{{ url_for('web.inventions_list', view='small') }}" title="Vue petit bloc"><span class="view-mode-icon view-mode-small" aria-hidden="true"></span></a>
+                <a class="secondary-button inline-button view-mode-button view-mode-button-compact {% if view_mode == 'compact' %}is-active{% endif %}" href="{{ url_for('web.inventions_list', view='compact') }}" title="Vue liste"><span class="view-mode-icon view-mode-compact" aria-hidden="true"></span></a>
+            </div>
+            {% if current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
+            <button type="button" class="secondary-button inline-button" id="inv-autolink-btn" title="Associer automatiquement les inventeurs de la BD aux inventions">🔗 Associer auto</button>
+            {% endif %}
+        </div>
+    </div>
+
+    {% if inventions %}
+    <div id="inv-dir-grid" class="city-directory-grid city-directory-grid-{{ view_mode }}">
+        {% for inv in inventions %}
+        <a class="city-directory-card city-directory-card-{{ view_mode }}"
+           href="{{ url_for('web.invention_detail', invention_slug=inv.invention_slug) }}"
+           data-category="{{ inv.invention_category }}"
+           data-period="{{ inv.period_label or '' }}"
+           data-level="{{ inv.invention_level }}"
+           data-year="{{ inv.invention_year or 0 }}"
+           data-name="{{ inv.invention_name }}"
+           data-search="{{ (inv.invention_name ~ ' ' ~ (inv.inventor_text or '') ~ ' ' ~ (inv.summary or ''))|lower }}">
+            <div class="city-directory-media">
+                {% if inv.primary_photo %}
+                <img src="{{ url_for('static', filename=inv.primary_photo|thumb_url) }}" alt="{{ inv.invention_name }}" loading="lazy">
+                {% else %}
+                <div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:2.4rem;background:linear-gradient(135deg,#fef3c7,#fde68a);">
+                    {{ category_emojis.get(inv.invention_category, '💡') }}
+                </div>
+                {% endif %}
+            </div>
+            <div class="city-directory-body">
+                <h3>{{ inv.invention_name }}</h3>
+                <div class="city-directory-meta">
+                    <span>{{ category_emojis.get(inv.invention_category, '💡') }} {{ category_labels.get(inv.invention_category, inv.invention_category) }}</span>
+                    {% if inv.invention_year %}<span>· {{ inv.invention_year }}</span>{% endif %}
+                    {% if inv.period_label %}<span>· {{ inv.period_label }}</span>{% endif %}
+                    {% if inv.patent_count %}<span>· 📜 {{ inv.patent_count }}</span>{% endif %}
+                </div>
+                {% if inv.inventor_text %}
+                <p style="margin:.25rem 0 0;font-size:.82rem;opacity:.8;">🧑 {{ inv.inventor_text }}</p>
+                {% endif %}
+            </div>
+        </a>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="options-body">
+        <p style="opacity:.7;">Aucune invention dans la base pour le moment. Utilisez l'onglet <strong>💡 Invention</strong> dans <a href="{{ url_for('web.ai_lab', tab='invention') }}">AI Lab</a> pour en ajouter !</p>
+    </div>
+    {% endif %}
+</section>
+
+<script>
+(function() {
+    var grid = document.getElementById('inv-dir-grid');
+    var catSel = document.getElementById('inv-filter-category');
+    var perSel = document.getElementById('inv-filter-period');
+    var lvlSel = document.getElementById('inv-filter-level');
+    var searchIn = document.getElementById('inv-filter-search');
+    var sortSel = document.getElementById('inv-sort-select');
+    var countEl = document.getElementById('inv-dir-count');
+
+    function apply() {
+        if (!grid) return;
+        var cards = Array.prototype.slice.call(grid.children);
+        var cat = catSel ? catSel.value : '';
+        var per = perSel ? perSel.value : '';
+        var lvl = lvlSel ? lvlSel.value : '';
+        var q = searchIn ? searchIn.value.trim().toLowerCase() : '';
+        var visible = 0;
+        cards.forEach(function(c) {
+            var ok = (!cat || c.dataset.category === cat)
+                && (!per || c.dataset.period === per)
+                && (!lvl || c.dataset.level === lvl)
+                && (!q || (c.dataset.search || '').indexOf(q) !== -1);
+            c.style.display = ok ? '' : 'none';
+            if (ok) visible++;
+        });
+        if (countEl) countEl.textContent = visible + ' invention' + (visible !== 1 ? 's' : '');
+        var mode = sortSel ? sortSel.value : 'year-desc';
+        cards.sort(function(a, b) {
+            if (mode === 'name-asc') return (a.dataset.name || '').localeCompare(b.dataset.name || '');
+            if (mode === 'name-desc') return (b.dataset.name || '').localeCompare(a.dataset.name || '');
+            var ya = parseInt(a.dataset.year, 10) || 0, yb = parseInt(b.dataset.year, 10) || 0;
+            return mode === 'year-asc' ? ya - yb : yb - ya;
+        });
+        cards.forEach(function(c) { grid.appendChild(c); });
+    }
+    [catSel, perSel, lvlSel, sortSel].forEach(function(el) { if (el) el.addEventListener('change', apply); });
+    if (searchIn) searchIn.addEventListener('input', apply);
+
+    var autoBtn = document.getElementById('inv-autolink-btn');
+    if (autoBtn) {
+        autoBtn.addEventListener('click', function() {
+            autoBtn.disabled = true;
+            autoBtn.textContent = '⏳ Association…';
+            fetch('{{ url_for("web.relation_auto_link_inventions_creations") }}', { method: 'POST' })
+                .then(function(r) { return r.json(); })
+                .then(function(d) {
+                    autoBtn.disabled = false;
+                    autoBtn.textContent = '🔗 Associer auto';
+                    alert('Association terminée : ' + (d.created || 0) + ' nouvelle(s) relation(s) créée(s).');
+                })
+                .catch(function(err) {
+                    autoBtn.disabled = false;
+                    autoBtn.textContent = '🔗 Associer auto';
+                    alert('❌ ' + err.message);
+                });
+        });
+    }
+})();
+</script>
+{% endblock %}

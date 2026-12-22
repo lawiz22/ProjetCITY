@@ -698,6 +698,64 @@ class TestEntityRelations:
         assert items[1]["in_db"] is False
         assert "Mission diplomatique en France" in items[1]["ai_query"]
 
+    def test_invention_and_creation_parsing_patents_subcategories_and_targets(self):
+        from app.services.invention_service import build_patent_url, derive_period_label, parse_invention_text
+        from app.services.creation_service import parse_creation_text
+        from app.services.relation_service import detect_person_achievement_target
+
+        inv = parse_invention_text("""INVENTION_NAME = "Téléphone"
+INVENTION_DATE = "1876-03-07"
+INVENTION_YEAR = 1876
+INVENTOR = "Alexander Graham Bell"
+INVENTION_CATEGORY = "communication"
+INVENTION_LEVEL = 1
+
+=== RÉSUMÉ ===
+Appareil de transmission de la voix par fil électrique.
+
+=== BREVETS ===
+US174465 | USPTO | 1876-03-07 | Improvement in Telegraphy |
+
+=== LIEUX ===
+Boston, Massachusetts, États-Unis, primary
+""")
+        assert inv["invention_slug"] == "telephone"
+        assert inv["period_label"] == "1800-1899"
+        assert len(inv["patents"]) == 1
+        assert inv["patents"][0]["patent_url"] == "https://patents.google.com/patent/US174465"
+        assert build_patent_url("US 821,393") == "https://patents.google.com/patent/US821393"
+        assert derive_period_label(1749) == "XVIIIe siècle (1700-1799)"
+
+        cr = parse_creation_text("""CREATION_NAME = "The Dark Side of the Moon"
+CREATION_YEAR = 1973
+CREATOR = "Pink Floyd"
+CREATION_CATEGORY = "musique"
+CREATION_SUBCATEGORY = "album"
+MOVEMENT_STYLE = "Rock progressif"
+MEDIUM_OR_FORMAT = "Album LP"
+LOCATION_KEPT = "Harvest Records"
+CREATION_LEVEL = 1
+
+=== RÉSUMÉ ===
+Huitième album studio de Pink Floyd.
+
+=== PISTES / PARTIES ===
+- Speak to Me
+- Breathe
+- Time
+- Money
+""")
+        assert cr["creation_slug"] == "the-dark-side-of-the-moon"
+        assert cr["creation_category"] == "musique"
+        assert cr["creation_subcategory"] == "album"
+        assert cr["period_label"] == "1950-1999"
+        assert "Time" in cr["tracklist_or_parts"]
+
+        assert detect_person_achievement_target({"person_category": "culture_musique", "summary": "Compositeur baroque allemand (J.S. Bach)."}) == "creation"
+        assert detect_person_achievement_target({"person_category": "culture_art", "summary": "Peintre impressionniste français (Claude Monet)."}) == "creation"
+        assert detect_person_achievement_target({"person_category": "science", "summary": "Inventeur et ingénieur électricien détenteur de nombreux brevets."}) == "invention"
+        assert detect_person_achievement_target({"person_category": "gouvernance", "summary": "Gouverneur de Trois-Rivières en Nouvelle-France."}) == "event"
+
     def test_monument_import_preserves_photo_and_skips_generic(self, client, db_conn, monkeypatch, tmp_path):
         from io import BytesIO
         from unittest.mock import Mock

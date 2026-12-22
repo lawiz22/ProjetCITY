@@ -1,0 +1,205 @@
+{% extends 'web/base.html' %}
+
+{% block content %}
+
+<section class="panel">
+    <div class="panel-head">
+        <div>
+            <h2>🎨 Créations</h2>
+            <span id="cr-dir-count">{{ creations|length }} création{% if creations|length != 1 %}s{% endif %}</span>
+        </div>
+        <div class="dir-controls">
+            <div class="dir-filter">
+                <select id="cr-filter-category">
+                    <option value="">Toutes catégories</option>
+                    {% for cat in categories %}
+                    <option value="{{ cat }}" {% if filters.category == cat %}selected{% endif %}>
+                        {{ category_emojis[cat] }} {{ category_labels[cat] }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="dir-filter">
+                <select id="cr-filter-subcategory">
+                    <option value="">Toutes sous-catégories</option>
+                </select>
+            </div>
+            <div class="dir-filter">
+                <select id="cr-filter-period">
+                    <option value="">Toutes périodes</option>
+                    {% for pkey, plabel in period_options %}
+                    <option value="{{ pkey }}" {% if filters.period == pkey %}selected{% endif %}>🕰️ {{ plabel }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="dir-filter">
+                <select id="cr-filter-level">
+                    <option value="">Tous niveaux</option>
+                    <option value="1" {% if filters.level == '1' %}selected{% endif %}>⭐ Mondial</option>
+                    <option value="2" {% if filters.level == '2' %}selected{% endif %}>📌 Régional</option>
+                </select>
+            </div>
+            <div class="dir-filter">
+                <input type="text" id="cr-filter-search" placeholder="Rechercher œuvre, artiste, album…" value="{{ filters.search }}">
+            </div>
+            <div class="dir-sort">
+                <label for="cr-sort-select">Trier par</label>
+                <select id="cr-sort-select">
+                    <option value="year-desc">Année ↓ (récent)</option>
+                    <option value="year-asc">Année ↑ (ancien)</option>
+                    <option value="name-asc">Titre A → Z</option>
+                    <option value="name-desc">Titre Z → A</option>
+                </select>
+            </div>
+            <div class="view-switcher" role="group" aria-label="Mode d'affichage">
+                <a class="secondary-button inline-button view-mode-button view-mode-button-large {% if view_mode == 'large' %}is-active{% endif %}" href="{{ url_for('web.creations_list', view='large') }}" title="Vue gros bloc"><span class="view-mode-icon view-mode-large" aria-hidden="true"></span></a>
+                <a class="secondary-button inline-button view-mode-button view-mode-button-medium {% if view_mode == 'medium' %}is-active{% endif %}" href="{{ url_for('web.creations_list', view='medium') }}" title="Vue moyen bloc"><span class="view-mode-icon view-mode-medium" aria-hidden="true"></span></a>
+                <a class="secondary-button inline-button view-mode-button view-mode-button-small {% if view_mode == 'small' %}is-active{% endif %}" href="{{ url_for('web.creations_list', view='small') }}" title="Vue petit bloc"><span class="view-mode-icon view-mode-small" aria-hidden="true"></span></a>
+                <a class="secondary-button inline-button view-mode-button view-mode-button-compact {% if view_mode == 'compact' %}is-active{% endif %}" href="{{ url_for('web.creations_list', view='compact') }}" title="Vue liste"><span class="view-mode-icon view-mode-compact" aria-hidden="true"></span></a>
+            </div>
+            {% if current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
+            <button type="button" class="secondary-button inline-button" id="cr-autolink-btn" title="Associer automatiquement les artistes/créateurs de la BD aux créations">🔗 Associer auto</button>
+            {% endif %}
+        </div>
+    </div>
+
+    {% if creations %}
+    <div id="cr-dir-grid" class="city-directory-grid city-directory-grid-{{ view_mode }}">
+        {% for cr in creations %}
+        <a class="city-directory-card city-directory-card-{{ view_mode }}"
+           href="{{ url_for('web.creation_detail', creation_slug=cr.creation_slug) }}"
+           data-category="{{ cr.creation_category }}"
+           data-subcategory="{{ cr.creation_subcategory or 'autre' }}"
+           data-period="{{ cr.period_label or '' }}"
+           data-level="{{ cr.creation_level }}"
+           data-year="{{ cr.creation_year or 0 }}"
+           data-name="{{ cr.creation_name }}"
+           data-search="{{ (cr.creation_name ~ ' ' ~ (cr.creator_text or '') ~ ' ' ~ (cr.movement_style or '') ~ ' ' ~ (cr.summary or ''))|lower }}">
+            <div class="city-directory-media">
+                {% if cr.primary_photo %}
+                <img src="{{ url_for('static', filename=cr.primary_photo|thumb_url) }}" alt="{{ cr.creation_name }}" loading="lazy">
+                {% else %}
+                <div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:2.4rem;background:linear-gradient(135deg,#ede9fe,#ddd6fe);">
+                    {{ category_emojis.get(cr.creation_category, '🎨') }}
+                </div>
+                {% endif %}
+            </div>
+            <div class="city-directory-body">
+                <h3>{{ cr.creation_name }}</h3>
+                <div class="city-directory-meta">
+                    <span>{{ category_emojis.get(cr.creation_category, '🎨') }} {{ category_labels.get(cr.creation_category, cr.creation_category) }}</span>
+                    {% if cr.creation_subcategory and cr.creation_subcategory != 'autre' %}
+                    <span>· {{ subcategory_labels.get(cr.creation_subcategory, cr.creation_subcategory) }}</span>
+                    {% endif %}
+                    {% if cr.creation_year %}<span>· {{ cr.creation_year }}</span>{% endif %}
+                    {% if cr.period_label %}<span>· {{ cr.period_label }}</span>{% endif %}
+                </div>
+                {% if cr.creator_text %}
+                <p style="margin:.25rem 0 0;font-size:.82rem;opacity:.8;">🧑 {{ cr.creator_text }}</p>
+                {% endif %}
+            </div>
+        </a>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="options-body">
+        <p style="opacity:.7;">Aucune création dans la base pour le moment. Utilisez l'onglet <strong>🎨 Création</strong> dans <a href="{{ url_for('web.ai_lab', tab='creation') }}">AI Lab</a> pour en ajouter !</p>
+    </div>
+    {% endif %}
+</section>
+
+<script>
+(function() {
+    var subMap = {{ subcategories_map|tojson }};
+    var initialSub = {{ (filters.subcategory or '')|tojson }};
+    var grid = document.getElementById('cr-dir-grid');
+    var catSel = document.getElementById('cr-filter-category');
+    var subSel = document.getElementById('cr-filter-subcategory');
+    var perSel = document.getElementById('cr-filter-period');
+    var lvlSel = document.getElementById('cr-filter-level');
+    var searchIn = document.getElementById('cr-filter-search');
+    var sortSel = document.getElementById('cr-sort-select');
+    var countEl = document.getElementById('cr-dir-count');
+
+    function populateSubcategories() {
+        if (!subSel) return;
+        var cat = catSel ? catSel.value : '';
+        var prev = subSel.value || initialSub;
+        initialSub = '';
+        subSel.innerHTML = '<option value="">Toutes sous-catégories</option>';
+        var entries = [];
+        if (cat && subMap[cat]) {
+            entries = subMap[cat];
+        } else {
+            var seen = {};
+            Object.keys(subMap).forEach(function(k) {
+                (subMap[k] || []).forEach(function(pair) {
+                    if (!seen[pair[0]]) { seen[pair[0]] = true; entries.push(pair); }
+                });
+            });
+        }
+        entries.forEach(function(pair) {
+            var opt = document.createElement('option');
+            opt.value = pair[0];
+            opt.textContent = pair[1];
+            if (pair[0] === prev) opt.selected = true;
+            subSel.appendChild(opt);
+        });
+    }
+
+    function apply() {
+        if (!grid) return;
+        var cards = Array.prototype.slice.call(grid.children);
+        var cat = catSel ? catSel.value : '';
+        var sub = subSel ? subSel.value : '';
+        var per = perSel ? perSel.value : '';
+        var lvl = lvlSel ? lvlSel.value : '';
+        var q = searchIn ? searchIn.value.trim().toLowerCase() : '';
+        var visible = 0;
+        cards.forEach(function(c) {
+            var ok = (!cat || c.dataset.category === cat)
+                && (!sub || c.dataset.subcategory === sub)
+                && (!per || c.dataset.period === per)
+                && (!lvl || c.dataset.level === lvl)
+                && (!q || (c.dataset.search || '').indexOf(q) !== -1);
+            c.style.display = ok ? '' : 'none';
+            if (ok) visible++;
+        });
+        if (countEl) countEl.textContent = visible + ' création' + (visible !== 1 ? 's' : '');
+        var mode = sortSel ? sortSel.value : 'year-desc';
+        cards.sort(function(a, b) {
+            if (mode === 'name-asc') return (a.dataset.name || '').localeCompare(b.dataset.name || '');
+            if (mode === 'name-desc') return (b.dataset.name || '').localeCompare(a.dataset.name || '');
+            var ya = parseInt(a.dataset.year, 10) || 0, yb = parseInt(b.dataset.year, 10) || 0;
+            return mode === 'year-asc' ? ya - yb : yb - ya;
+        });
+        cards.forEach(function(c) { grid.appendChild(c); });
+    }
+
+    populateSubcategories();
+    if (catSel) catSel.addEventListener('change', function() { populateSubcategories(); apply(); });
+    [subSel, perSel, lvlSel, sortSel].forEach(function(el) { if (el) el.addEventListener('change', apply); });
+    if (searchIn) searchIn.addEventListener('input', apply);
+
+    var autoBtn = document.getElementById('cr-autolink-btn');
+    if (autoBtn) {
+        autoBtn.addEventListener('click', function() {
+            autoBtn.disabled = true;
+            autoBtn.textContent = '⏳ Association…';
+            fetch('{{ url_for("web.relation_auto_link_inventions_creations") }}', { method: 'POST' })
+                .then(function(r) { return r.json(); })
+                .then(function(d) {
+                    autoBtn.disabled = false;
+                    autoBtn.textContent = '🔗 Associer auto';
+                    alert('Association terminée : ' + (d.created || 0) + ' nouvelle(s) relation(s) créée(s).');
+                })
+                .catch(function(err) {
+                    autoBtn.disabled = false;
+                    autoBtn.textContent = '🔗 Associer auto';
+                    alert('❌ ' + err.message);
+                });
+        });
+    }
+})();
+</script>
+{% endblock %}

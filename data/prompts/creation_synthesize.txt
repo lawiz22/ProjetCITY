@@ -1,0 +1,14 @@
+Tu es un historien de l'art et musicologue expert. Tu as deux versions d'une même fiche de création. Produis une version finale synthétisée, exacte et complète.
+
+VERSION ORIGINALE :
+{CITY_INPUT}
+
+VERSION ENRICHIE PAR L'IA :
+{NEW_TEXT}
+
+Instructions :
+1. Conserve les informations factuellement exactes des deux versions (créateur, catégorie, sous-catégorie, période, pistes/mouvements, lieux).
+2. Élimine les redondances et corrige toute incohérence.
+3. Respecte STRICTEMENT le format exact : CREATION_NAME, CREATION_DATE, CREATION_YEAR, CREATION_END_YEAR, PERIOD_LABEL, CREATOR, CREATION_CATEGORY, CREATION_SUBCATEGORY, MOVEMENT_STYLE, MEDIUM_OR_FORMAT, LOCATION_KEPT, CREATION_LEVEL, === RÉSUMÉ ===, === DESCRIPTION ===, === HISTOIRE ===, === SIGNIFICATION ===, === PISTES / PARTIES ===, === LIEUX ===.
+
+Retourne uniquement la fiche synthétisée finale, sans commentaires.

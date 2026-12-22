@@ -854,6 +854,50 @@ def legend_image(
     return None
 
 
+def invention_image(name: str, *, inventor: str = "", year: int | None = None) -> dict | None:
+    """Find a photograph or historical diagram/illustration for an invention."""
+    variants = _name_variants(name)
+    if not variants:
+        return None
+    token_sets = [_tokens(v) for v in variants if _tokens(v)]
+    queries = list(variants[:2])
+    if inventor:
+        queries.append(f"{variants[0]} {inventor.split(',')[0].strip()}")
+
+    found = _wikidata_image(queries, langs=("en", "fr"), allow_portrait=True)
+    if found:
+        return found
+
+    found = _wikipedia_lead_image(queries, langs=("en", "fr"), allow_portrait=True, name_token_sets=token_sets)
+    if found:
+        return found
+
+    commons_queries = [f"{variants[0]} {year}".strip() if year else variants[0], variants[0]]
+    return _commons_search_image(commons_queries, name_token_sets=token_sets, allow_portrait=True)
+
+
+def creation_image(name: str, *, creator: str = "", category: str = "", year: int | None = None) -> dict | None:
+    """Find a photograph, artwork reproduction, or album/book cover for a creation."""
+    variants = _name_variants(name)
+    if not variants:
+        return None
+    token_sets = [_tokens(v) for v in variants if _tokens(v)]
+    queries = list(variants[:2])
+    if creator:
+        queries.append(f"{variants[0]} {creator.split(',')[0].strip()}")
+
+    found = _wikidata_image(queries, langs=("en", "fr"), allow_portrait=True)
+    if found:
+        return found
+
+    found = _wikipedia_lead_image(queries, langs=("en", "fr"), allow_portrait=True, name_token_sets=token_sets)
+    if found:
+        return found
+
+    commons_queries = [queries[-1], variants[0]]
+    return _commons_search_image(commons_queries, name_token_sets=token_sets, allow_portrait=True)
+
+
 def _wiki(query: str, *, commons: bool = False, article: bool = False, french: bool = False) -> list[dict]:
     host = "commons.wikimedia.org" if commons else ("fr.wikipedia.org" if french else "en.wikipedia.org")
     if article:

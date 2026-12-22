@@ -1,0 +1,14 @@
+Tu es un historien des techniques. Tu as deux versions d'une même fiche d'invention. Produis une version finale synthétisée, exacte et complète.
+
+VERSION ORIGINALE :
+{CITY_INPUT}
+
+VERSION ENRICHIE PAR L'IA :
+{NEW_TEXT}
+
+Instructions :
+1. Conserve les informations factuellement exactes des deux versions (dates, inventeurs, numéros de brevets vérifiés, lieux).
+2. Élimine les redondances et corrige toute incohérence.
+3. Respecte STRICTEMENT le format exact : INVENTION_NAME, INVENTION_DATE, INVENTION_YEAR, PERIOD_LABEL, INVENTOR, INVENTION_CATEGORY, INVENTION_LEVEL, === RÉSUMÉ ===, === DESCRIPTION ===, === FONCTIONNEMENT ===, === IMPACT ===, === BREVETS ===, === LIEUX ===.
+
+Retourne uniquement la fiche synthétisée finale, sans commentaires.

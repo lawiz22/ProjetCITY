@@ -107,8 +107,12 @@
                     <span>{{ item.html }}</span>
                     {% set q_val = item.ai_query if is_event_target else item.ai_monument_query %}
                     {% if not item.in_db and q_val and current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
-                    {% if is_event_target %}
+                    {% if achievement_target == 'event' %}
                     <a href="{{ url_for('web.ai_lab', tab='evenement', event=q_val) }}" target="_blank" rel="noopener" title="Générer la fiche événement dans AI Lab" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.4rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(37,99,235,.35);background:rgba(37,99,235,.08);color:#1d4ed8;text-decoration:none;white-space:nowrap;vertical-align:baseline;">✨ Générer IA</a>
+                    {% elif achievement_target == 'invention' %}
+                    <a href="{{ url_for('web.ai_lab', tab='invention', invention=q_val) }}" target="_blank" rel="noopener" title="Générer la fiche invention dans AI Lab" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.4rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(37,99,235,.35);background:rgba(37,99,235,.08);color:#1d4ed8;text-decoration:none;white-space:nowrap;vertical-align:baseline;">✨ Générer IA</a>
+                    {% elif achievement_target == 'creation' %}
+                    <a href="{{ url_for('web.ai_lab', tab='creation', creation=q_val) }}" target="_blank" rel="noopener" title="Générer la fiche création dans AI Lab" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.4rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(37,99,235,.35);background:rgba(37,99,235,.08);color:#1d4ed8;text-decoration:none;white-space:nowrap;vertical-align:baseline;">✨ Générer IA</a>
                     {% else %}
                     <a href="{{ url_for('web.ai_lab', tab='monument', monument=q_val) }}" target="_blank" rel="noopener" title="Générer la fiche monument dans AI Lab" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.4rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(37,99,235,.35);background:rgba(37,99,235,.08);color:#1d4ed8;text-decoration:none;white-space:nowrap;vertical-align:baseline;">✨ Générer IA</a>
                     {% endif %}
@@ -182,6 +186,123 @@
         {% for para in person.impact_population.split('\n\n') %}
         <p>{{ para }}</p>
         {% endfor %}
+    </div>
+</section>
+{% endif %}
+
+<!-- Inventions associées -->
+{% if related_inventions or (achievement_target == 'invention' and current_user and current_user.role in ('admin', 'editeur', 'collaborateur')) %}
+<section class="panel" id="person-inventions-panel">
+    <div class="panel-head">
+        <h2>💡 Inventions associées</h2>
+        <span>{{ related_inventions|length }} invention{% if related_inventions|length != 1 %}s{% endif %}</span>
+    </div>
+    <div class="options-body">
+        {% if related_inventions %}
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:.65rem;">
+            {% for inv in related_inventions %}
+            <div style="display:flex;align-items:center;gap:.75rem;padding:.6rem .75rem;border-radius:10px;border:1px solid rgba(15,23,42,.08);background:rgba(255,255,255,.75);">
+                {% if inv.photo_path %}
+                <a href="{{ url_for('web.invention_detail', invention_slug=inv.invention_slug) }}" target="_blank" rel="noopener" style="flex-shrink:0;">
+                    <img src="{{ url_for('static', filename=inv.photo_path|thumb_url) }}" alt="{{ inv.invention_name }}" style="width:48px;height:48px;object-fit:cover;border-radius:8px;display:block;">
+                </a>
+                {% endif %}
+                <div style="min-width:0;flex:1;">
+                    <a href="{{ url_for('web.invention_detail', invention_slug=inv.invention_slug) }}" target="_blank" rel="noopener" style="font-weight:700;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                        {{ invention_category_emojis.get(inv.invention_category, '💡') }} {{ inv.invention_name }} ↗
+                    </a>
+                    <div style="font-size:.82rem;opacity:.8;margin-top:.15rem;">
+                        <span>{{ inv.relation_emoji }} {{ inv.relation_label }}</span>
+                        {% if inv.invention_year %} · <span>{{ inv.invention_year }}</span>{% endif %}
+                    </div>
+                </div>
+                {% if current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
+                <button type="button" class="rel-delete-btn" data-rel-id="{{ inv.relation_id }}" title="Retirer l'association" style="width:26px;height:26px;min-width:26px;flex:0 0 26px;padding:0;border-radius:999px;border:1px solid rgba(15,23,42,.15);background:transparent;cursor:pointer;font-size:.78rem;">✕</button>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p style="opacity:.65;margin:0 0 .75rem;">Aucune invention associée pour l'instant.</p>
+        {% endif %}
+        {% if current_user and current_user.role in ('admin', 'editeur', 'collaborateur') and all_inventions %}
+        <form id="person-add-invention-form" style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin-top:.85rem;padding-top:.75rem;border-top:1px solid rgba(15,23,42,.08);">
+            <input type="hidden" name="source_type" value="person">
+            <input type="hidden" name="source_id" value="{{ person.person_id }}">
+            <input type="hidden" name="target_type" value="invention">
+            <select name="target_id" required style="min-width:220px;flex:1 1 240px;width:auto;">
+                <option value="">— Associer une invention —</option>
+                {% for inv in all_inventions %}
+                <option value="{{ inv.invention_id }}">{{ inv.invention_name }}{% if inv.invention_year %} ({{ inv.invention_year }}){% endif %}</option>
+                {% endfor %}
+            </select>
+            <select name="relation_type" style="width:auto;flex:0 0 auto;">
+                {% for rkey, rmeta in person_invention_relations.items() %}
+                <option value="{{ rkey }}">{{ rmeta[0] }} {{ rmeta[1] }}</option>
+                {% endfor %}
+            </select>
+            <button type="submit" class="secondary-button inline-button" style="width:auto;flex:0 0 auto;padding:.45rem .9rem;">➕ Associer</button>
+        </form>
+        {% endif %}
+    </div>
+</section>
+{% endif %}
+
+<!-- Créations associées -->
+{% if related_creations or (achievement_target == 'creation' and current_user and current_user.role in ('admin', 'editeur', 'collaborateur')) %}
+<section class="panel" id="person-creations-panel">
+    <div class="panel-head">
+        <h2>🎨 Créations associées</h2>
+        <span>{{ related_creations|length }} création{% if related_creations|length != 1 %}s{% endif %}</span>
+    </div>
+    <div class="options-body">
+        {% if related_creations %}
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:.65rem;">
+            {% for cr in related_creations %}
+            <div style="display:flex;align-items:center;gap:.75rem;padding:.6rem .75rem;border-radius:10px;border:1px solid rgba(15,23,42,.08);background:rgba(255,255,255,.75);">
+                {% if cr.photo_path %}
+                <a href="{{ url_for('web.creation_detail', creation_slug=cr.creation_slug) }}" target="_blank" rel="noopener" style="flex-shrink:0;">
+                    <img src="{{ url_for('static', filename=cr.photo_path|thumb_url) }}" alt="{{ cr.creation_name }}" style="width:48px;height:48px;object-fit:cover;border-radius:8px;display:block;">
+                </a>
+                {% endif %}
+                <div style="min-width:0;flex:1;">
+                    <a href="{{ url_for('web.creation_detail', creation_slug=cr.creation_slug) }}" target="_blank" rel="noopener" style="font-weight:700;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                        {{ creation_category_emojis.get(cr.creation_category, '🎨') }} {{ cr.creation_name }} ↗
+                    </a>
+                    <div style="font-size:.82rem;opacity:.8;margin-top:.15rem;">
+                        <span>{{ cr.relation_emoji }} {{ cr.relation_label }}</span>
+                        {% if cr.creation_subcategory and cr.creation_subcategory != 'autre' %} · <span>{{ creation_subcategory_labels.get(cr.creation_subcategory, cr.creation_subcategory) }}</span>{% endif %}
+                        {% if cr.creation_year %} · <span>{{ cr.creation_year }}</span>{% endif %}
+                    </div>
+                </div>
+                {% if current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
+                <button type="button" class="rel-delete-btn" data-rel-id="{{ cr.relation_id }}" title="Retirer l'association" style="width:26px;height:26px;min-width:26px;flex:0 0 26px;padding:0;border-radius:999px;border:1px solid rgba(15,23,42,.15);background:transparent;cursor:pointer;font-size:.78rem;">✕</button>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p style="opacity:.65;margin:0 0 .75rem;">Aucune création associée pour l'instant.</p>
+        {% endif %}
+        {% if current_user and current_user.role in ('admin', 'editeur', 'collaborateur') and all_creations %}
+        <form id="person-add-creation-form" style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin-top:.85rem;padding-top:.75rem;border-top:1px solid rgba(15,23,42,.08);">
+            <input type="hidden" name="source_type" value="person">
+            <input type="hidden" name="source_id" value="{{ person.person_id }}">
+            <input type="hidden" name="target_type" value="creation">
+            <select name="target_id" required style="min-width:220px;flex:1 1 240px;width:auto;">
+                <option value="">— Associer une création —</option>
+                {% for cr in all_creations %}
+                <option value="{{ cr.creation_id }}">{{ cr.creation_name }}{% if cr.creation_year %} ({{ cr.creation_year }}){% endif %}</option>
+                {% endfor %}
+            </select>
+            <select name="relation_type" style="width:auto;flex:0 0 auto;">
+                {% for rkey, rmeta in person_creation_relations.items() %}
+                <option value="{{ rkey }}">{{ rmeta[0] }} {{ rmeta[1] }}</option>
+                {% endfor %}
+            </select>
+            <button type="submit" class="secondary-button inline-button" style="width:auto;flex:0 0 auto;padding:.45rem .9rem;">➕ Associer</button>
+        </form>
+        {% endif %}
     </div>
 </section>
 {% endif %}
@@ -308,7 +429,7 @@
         <div id="person-discover-results" style="display:none;margin-top:.85rem;padding-top:.75rem;border-top:1px solid rgba(15,23,42,.08);"></div>
         <script>
         (function() {
-            ['person-add-monument-form', 'person-add-event-form'].forEach(function(fid) {
+            ['person-add-monument-form', 'person-add-event-form', 'person-add-invention-form', 'person-add-creation-form'].forEach(function(fid) {
                 var f = document.getElementById(fid);
                 if (f) {
                     f.addEventListener('submit', function(e) {
@@ -319,7 +440,7 @@
                     });
                 }
             });
-            document.querySelectorAll('#person-monuments-panel .rel-delete-btn, #person-events-panel .rel-delete-btn').forEach(function(btn) {
+            document.querySelectorAll('#person-monuments-panel .rel-delete-btn, #person-events-panel .rel-delete-btn, #person-inventions-panel .rel-delete-btn, #person-creations-panel .rel-delete-btn').forEach(function(btn) {
                 btn.addEventListener('click', function() {
                     if (!confirm('Retirer cette association ?')) return;
                     fetch('/relations/' + btn.dataset.relId + '/delete', { method: 'POST' })

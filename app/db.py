@@ -724,13 +724,195 @@ def run_migrations(config: Mapping[str, Any]) -> None:
         for filename in ("translations.sql", "translation_jobs.sql"):
             cur.execute((Path(__file__).resolve().parents[1] / "sql" / filename).read_text(encoding="utf-8"))
 
-        # --- Generic entity-to-entity relations (extensible across all entity types) ---
+        # --- Inventions (patented or habit-changing breakthroughs) ---
         cur.execute("""
+            CREATE TABLE IF NOT EXISTS dim_invention (
+                invention_id BIGSERIAL PRIMARY KEY,
+                invention_name TEXT NOT NULL,
+                invention_slug TEXT NOT NULL UNIQUE,
+                invention_date TEXT,
+                invention_year INTEGER,
+                period_label TEXT,
+                inventor_text TEXT,
+                invention_category TEXT NOT NULL DEFAULT 'autre',
+                invention_level INTEGER NOT NULL DEFAULT 2 CHECK (invention_level IN (1, 2)),
+                summary TEXT,
+                description TEXT,
+                how_it_works TEXT,
+                impact_society TEXT,
+                source_text TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                created_by_user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL,
+                updated_by_user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL
+            )
+        """)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS dim_invention_patent (
+                patent_id BIGSERIAL PRIMARY KEY,
+                invention_id BIGINT NOT NULL REFERENCES dim_invention(invention_id) ON DELETE CASCADE,
+                patent_number TEXT NOT NULL,
+                patent_office TEXT,
+                patent_date TEXT,
+                patent_title TEXT,
+                patent_url TEXT,
+                notes TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS dim_invention_location (
+                invention_location_id BIGSERIAL PRIMARY KEY,
+                invention_id BIGINT NOT NULL REFERENCES dim_invention(invention_id) ON DELETE CASCADE,
+                city_id BIGINT REFERENCES dim_city(city_id) ON DELETE SET NULL,
+                region TEXT,
+                country TEXT,
+                role TEXT NOT NULL DEFAULT 'primary'
+            )
+        """)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS dim_invention_photo (
+                invention_photo_id BIGSERIAL PRIMARY KEY,
+                invention_id BIGINT NOT NULL REFERENCES dim_invention(invention_id) ON DELETE CASCADE,
+                filename TEXT NOT NULL,
+                object_key TEXT,
+                storage_provider TEXT,
+                mime_type TEXT,
+                file_size BIGINT,
+                checksum_sha256 TEXT,
+                caption TEXT,
+                source_url TEXT,
+                attribution TEXT,
+                image_url TEXT,
+                photo_date TEXT DEFAULT '',
+                is_primary BOOLEAN NOT NULL DEFAULT FALSE,
+                photo_order INTEGER NOT NULL DEFAULT 0,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        cur.execute("""
+            CREATE OR REPLACE VIEW vw_invention_summary AS
+            SELECT
+                i.invention_id,
+                i.invention_name,
+                i.invention_slug,
+                i.invention_date,
+                i.invention_year,
+                i.period_label,
+                i.inventor_text,
+                i.invention_category,
+                i.invention_level,
+                i.summary,
+                i.created_at,
+                COUNT(DISTINCT ipat.patent_id) AS patent_count,
+                COUNT(DISTINCT il.invention_location_id) AS location_count,
+                COUNT(DISTINCT iph.invention_photo_id) AS photo_count,
+                STRING_AGG(DISTINCT COALESCE(dc.city_name, il.region, il.country), ',') AS location_names
+            FROM dim_invention i
+            LEFT JOIN dim_invention_patent ipat ON ipat.invention_id = i.invention_id
+            LEFT JOIN dim_invention_location il ON il.invention_id = i.invention_id
+            LEFT JOIN dim_city dc ON dc.city_id = il.city_id
+            LEFT JOIN dim_invention_photo iph ON iph.invention_id = i.invention_id
+            GROUP BY i.invention_id
+        """)
+
+        # --- Créations (music, books, paintings, sculpture, film, albums, etc.) ---
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS dim_creation (
+                creation_id BIGSERIAL PRIMARY KEY,
+                creation_name TEXT NOT NULL,
+                creation_slug TEXT NOT NULL UNIQUE,
+                creation_date TEXT,
+                creation_year INTEGER,
+                creation_end_year INTEGER,
+                period_label TEXT,
+                creator_text TEXT,
+                creation_category TEXT NOT NULL DEFAULT 'autre',
+                creation_subcategory TEXT NOT NULL DEFAULT 'autre',
+                movement_style TEXT,
+                medium_or_format TEXT,
+                location_kept TEXT,
+                tracklist_or_parts TEXT,
+                parent_creation_id BIGINT REFERENCES dim_creation(creation_id) ON DELETE SET NULL,
+                creation_level INTEGER NOT NULL DEFAULT 2 CHECK (creation_level IN (1, 2)),
+                summary TEXT,
+                description TEXT,
+                history TEXT,
+                significance TEXT,
+                source_text TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                created_by_user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL,
+                updated_by_user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL
+            )
+        """)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS dim_creation_location (
+                creation_location_id BIGSERIAL PRIMARY KEY,
+                creation_id BIGINT NOT NULL REFERENCES dim_creation(creation_id) ON DELETE CASCADE,
+                city_id BIGINT REFERENCES dim_city(city_id) ON DELETE SET NULL,
+                region TEXT,
+                country TEXT,
+                role TEXT NOT NULL DEFAULT 'primary'
+            )
+        """)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS dim_creation_photo (
+                creation_photo_id BIGSERIAL PRIMARY KEY,
+                creation_id BIGINT NOT NULL REFERENCES dim_creation(creation_id) ON DELETE CASCADE,
+                filename TEXT NOT NULL,
+                object_key TEXT,
+                storage_provider TEXT,
+                mime_type TEXT,
+                file_size BIGINT,
+                checksum_sha256 TEXT,
+                caption TEXT,
+                source_url TEXT,
+                attribution TEXT,
+                image_url TEXT,
+                photo_date TEXT DEFAULT '',
+                is_primary BOOLEAN NOT NULL DEFAULT FALSE,
+                photo_order INTEGER NOT NULL DEFAULT 0,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        cur.execute("""
+            CREATE OR REPLACE VIEW vw_creation_summary AS
+            SELECT
+                c.creation_id,
+                c.creation_name,
+                c.creation_slug,
+                c.creation_date,
+                c.creation_year,
+                c.creation_end_year,
+                c.period_label,
+                c.creator_text,
+                c.creation_category,
+                c.creation_subcategory,
+                c.movement_style,
+                c.medium_or_format,
+                c.location_kept,
+                c.creation_level,
+                c.summary,
+                c.created_at,
+                COUNT(DISTINCT cl.creation_location_id) AS location_count,
+                COUNT(DISTINCT cp.creation_photo_id) AS photo_count,
+                STRING_AGG(DISTINCT COALESCE(dc.city_name, cl.region, cl.country), ',') AS location_names
+            FROM dim_creation c
+            LEFT JOIN dim_creation_location cl ON cl.creation_id = c.creation_id
+            LEFT JOIN dim_city dc ON dc.city_id = cl.city_id
+            LEFT JOIN dim_creation_photo cp ON cp.creation_id = c.creation_id
+            GROUP BY c.creation_id
+        """)
+
+        # --- Generic entity-to-entity relations (extensible across all entity types) ---
+        _all_entity_types_sql = "('person', 'monument', 'city', 'region', 'country', 'event', 'legend', 'invention', 'creation')"
+        cur.execute(f"""
             CREATE TABLE IF NOT EXISTS entity_relation (
                 relation_id BIGSERIAL PRIMARY KEY,
-                source_type TEXT NOT NULL CHECK (source_type IN ('person', 'monument', 'city', 'region', 'country', 'event', 'legend')),
+                source_type TEXT NOT NULL CHECK (source_type IN {_all_entity_types_sql}),
                 source_id BIGINT NOT NULL,
-                target_type TEXT NOT NULL CHECK (target_type IN ('person', 'monument', 'city', 'region', 'country', 'event', 'legend')),
+                target_type TEXT NOT NULL CHECK (target_type IN {_all_entity_types_sql}),
                 target_id BIGINT NOT NULL,
                 relation_type TEXT NOT NULL,
                 role_detail TEXT,
@@ -742,12 +924,12 @@ def run_migrations(config: Mapping[str, Any]) -> None:
         """)
         cur.execute("CREATE INDEX IF NOT EXISTS idx_entity_relation_source ON entity_relation (source_type, source_id)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_entity_relation_target ON entity_relation (target_type, target_id)")
-        cur.execute("""
+        cur.execute(f"""
             CREATE TABLE IF NOT EXISTS entity_suggestion (
                 suggestion_id BIGSERIAL PRIMARY KEY,
-                source_type TEXT NOT NULL CHECK (source_type IN ('person', 'monument', 'city', 'region', 'country', 'event', 'legend')),
+                source_type TEXT NOT NULL CHECK (source_type IN {_all_entity_types_sql}),
                 source_id BIGINT NOT NULL,
-                target_type TEXT NOT NULL CHECK (target_type IN ('person', 'monument', 'city', 'region', 'country', 'event', 'legend')),
+                target_type TEXT NOT NULL CHECK (target_type IN {_all_entity_types_sql}),
                 name TEXT NOT NULL,
                 name_norm TEXT NOT NULL,
                 location TEXT,
@@ -760,13 +942,35 @@ def run_migrations(config: Mapping[str, Any]) -> None:
             )
         """)
         cur.execute("CREATE INDEX IF NOT EXISTS idx_entity_suggestion_source ON entity_suggestion (source_type, source_id, target_type)")
-        try:
-            cur.execute(
-                "SELECT setval(pg_get_serial_sequence('entity_relation', 'relation_id'), "
-                "COALESCE((SELECT MAX(relation_id) FROM entity_relation), 0) + 1, false)"
-            )
-        except Exception:
-            pass
+
+        # Upgrade CHECK constraints on existing entity_relation / entity_suggestion tables to allow invention & creation
+        for _tbl in ("entity_relation", "entity_suggestion"):
+            for _col in ("source_type", "target_type"):
+                _cname = f"{_tbl}_{_col}_check"
+                try:
+                    cur.execute(f"ALTER TABLE {_tbl} DROP CONSTRAINT IF EXISTS {_cname}")
+                    cur.execute(f"ALTER TABLE {_tbl} ADD CONSTRAINT {_cname} CHECK ({_col} IN {_all_entity_types_sql})")
+                except Exception:
+                    pass
+
+        for _tbl, _pk in (
+            ("entity_relation", "relation_id"),
+            ("entity_suggestion", "suggestion_id"),
+            ("dim_invention", "invention_id"),
+            ("dim_invention_patent", "patent_id"),
+            ("dim_invention_location", "invention_location_id"),
+            ("dim_invention_photo", "invention_photo_id"),
+            ("dim_creation", "creation_id"),
+            ("dim_creation_location", "creation_location_id"),
+            ("dim_creation_photo", "creation_photo_id"),
+        ):
+            try:
+                cur.execute(
+                    f"SELECT setval(pg_get_serial_sequence('{_tbl}', '{_pk}'), "
+                    f"COALESCE((SELECT MAX({_pk}) FROM {_tbl}), 0) + 1, false)"
+                )
+            except Exception:
+                pass
 
         conn.commit()
 

@@ -1,0 +1,384 @@
+{% extends 'web/base.html' %}
+{% block body_class %}detail-page{% endblock %}
+
+{% block hero_title %}{% endblock %}
+
+{% block content %}
+{% set primary_photo = creation.photos | selectattr('is_primary') | first %}
+{% set is_editor = current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
+
+<section class="event-hero"{% if primary_photo %} style="--evt-hero-image: url('{{ url_for('static', filename=primary_photo.photo_path) }}')"{% endif %}>
+    <div class="event-hero-overlay"></div>
+    <article class="event-hero-content">
+        <div class="event-hero-top">
+            <p class="eyebrow">
+                <span class="badge">{{ category_emojis.get(creation.creation_category, '🎨') }} {{ category_labels.get(creation.creation_category, creation.creation_category) }}</span>
+                {% if creation.creation_subcategory and creation.creation_subcategory != 'autre' %}
+                <span class="badge" style="margin-left:.35rem;">{{ subcategory_labels.get(creation.creation_subcategory, creation.creation_subcategory) }}</span>
+                {% endif %}
+                {% if creation.creation_level == 1 %}<span class="event-level-major" title="Portée mondiale">⭐</span>{% endif %}
+            </p>
+            <div class="event-hero-actions">
+                <a href="{{ url_for('web.creations_list') }}" class="event-hero-btn">← Retour</a>
+                {% if is_editor %}
+                <form method="post" action="{{ url_for('web.creation_delete', creation_slug=creation.creation_slug) }}" onsubmit="return confirm('Supprimer cette création ?');" style="margin:0;">
+                    <button type="submit" class="event-hero-btn event-hero-btn-danger">🗑️ Supprimer</button>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+        <h2>{{ creation.creation_name }}</h2>
+        <div class="event-hero-badges">
+            {% if creation.creation_year %}
+            <span class="event-hero-badge">📅 {{ creation.creation_year }}{% if creation.creation_end_year %}–{{ creation.creation_end_year }}{% endif %}</span>
+            {% endif %}
+            {% if creation.period_label %}
+            <span class="event-hero-badge">🕰️ {{ creation.period_label }}</span>
+            {% endif %}
+            {% if creation.creator_text %}
+            <span class="event-hero-badge">🧑 {{ creation.creator_text }}</span>
+            {% endif %}
+            {% if creation.movement_style %}
+            <span class="event-hero-badge">🎨 {{ creation.movement_style }}</span>
+            {% endif %}
+            {% if creation.medium_or_format %}
+            <span class="event-hero-badge">📐 {{ creation.medium_or_format }}</span>
+            {% endif %}
+            {% if creation.location_kept %}
+            <span class="event-hero-badge">🏛️ {{ creation.location_kept }}</span>
+            {% endif %}
+        </div>
+    </article>
+</section>
+
+{% if creation.summary %}
+<div class="event-desc-row{% if primary_photo %} event-desc-row-has-photo{% endif %}">
+    <section class="panel">
+        <div class="panel-head"><h2>📝 Résumé</h2></div>
+        <div class="options-body event-text-body">
+            {% for para in creation.summary.split('\n\n') %}<p>{{ para }}</p>{% endfor %}
+        </div>
+    </section>
+    {% if primary_photo %}
+    <section class="panel event-desc-photo-panel">
+        <img src="{{ url_for('static', filename=primary_photo.photo_path|thumb_url) }}" alt="{{ primary_photo.caption or creation.creation_name }}">
+        {% if primary_photo.caption %}<span class="event-desc-photo-caption">{{ primary_photo.caption }}</span>{% endif %}
+    </section>
+    {% endif %}
+</div>
+{% endif %}
+
+<div class="event-impacts-grid">
+    {% if creation.description %}
+    <section class="panel">
+        <div class="panel-head"><h2>🎨 Description</h2></div>
+        <div class="options-body event-text-body">
+            {% for para in creation.description.split('\n\n') %}<p>{{ para }}</p>{% endfor %}
+        </div>
+    </section>
+    {% endif %}
+    {% if creation.history %}
+    <section class="panel">
+        <div class="panel-head"><h2>📖 Histoire & Genèse</h2></div>
+        <div class="options-body event-text-body">
+            {% for para in creation.history.split('\n\n') %}<p>{{ para }}</p>{% endfor %}
+        </div>
+    </section>
+    {% endif %}
+</div>
+
+{% if creation.track_items %}
+<section class="panel">
+    <div class="panel-head">
+        <h2>🎵 Pistes / Mouvements / Parties</h2>
+        <span>{{ creation.track_items|length }} élément{% if creation.track_items|length != 1 %}s{% endif %}</span>
+    </div>
+    <div class="options-body">
+        <ol style="margin:0;padding-left:1.35rem;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:.4rem 1.25rem;">
+            {% for tr in creation.track_items %}
+            <li style="line-height:1.45;">{{ tr }}</li>
+            {% endfor %}
+        </ol>
+    </div>
+</section>
+{% endif %}
+
+{% if creation.significance %}
+<section class="panel">
+    <div class="panel-head"><h2>🌟 Signification & Influence</h2></div>
+    <div class="options-body event-text-body">
+        {% for para in creation.significance.split('\n\n') %}<p>{{ para }}</p>{% endfor %}
+    </div>
+</section>
+{% endif %}
+
+<!-- Créateurs / Artistes associés -->
+{% if related_persons or is_editor %}
+<section class="panel" id="creation-persons-panel">
+    <div class="panel-head">
+        <h2>🧑 Créateurs / Artistes associés</h2>
+        <span>{{ related_persons|length }} personnage{% if related_persons|length != 1 %}s{% endif %}</span>
+    </div>
+    <div class="options-body">
+        {% if related_persons %}
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:.65rem;">
+            {% for p in related_persons %}
+            <div style="display:flex;align-items:center;gap:.75rem;padding:.6rem .75rem;border-radius:10px;border:1px solid rgba(15,23,42,.08);background:rgba(255,255,255,.75);">
+                {% if p.photo_path %}
+                <a href="{{ url_for('web.person_detail', person_slug=p.person_slug) }}" target="_blank" rel="noopener" style="flex-shrink:0;">
+                    <img src="{{ url_for('static', filename=p.photo_path|thumb_url) }}" alt="{{ p.person_name }}" style="width:48px;height:48px;object-fit:cover;border-radius:50%;display:block;">
+                </a>
+                {% endif %}
+                <div style="min-width:0;flex:1;">
+                    <a href="{{ url_for('web.person_detail', person_slug=p.person_slug) }}" target="_blank" rel="noopener" style="font-weight:700;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ p.person_name }} ↗</a>
+                    <div style="font-size:.82rem;opacity:.8;margin-top:.15rem;">
+                        <span>{{ p.relation_emoji }} {{ p.relation_label }}</span>
+                        {% if p.birth_year %} · <span>{{ p.birth_year }}{% if p.death_year %}–{{ p.death_year }}{% endif %}</span>{% endif %}
+                    </div>
+                </div>
+                {% if is_editor %}
+                <button type="button" class="rel-delete-btn" data-rel-id="{{ p.relation_id }}" title="Retirer l'association" style="width:26px;height:26px;min-width:26px;flex:0 0 26px;padding:0;border-radius:999px;border:1px solid rgba(15,23,42,.15);background:transparent;cursor:pointer;font-size:.78rem;">✕</button>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p style="opacity:.65;margin:0 0 .75rem;">Aucun créateur associé pour l'instant.</p>
+        {% endif %}
+
+        {% if is_editor %}
+        <form id="cr-add-person-form" style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin-top:.85rem;padding-top:.75rem;border-top:1px solid rgba(15,23,42,.08);">
+            <input type="hidden" name="source_type" value="person">
+            <input type="hidden" name="target_type" value="creation">
+            <input type="hidden" name="target_id" value="{{ creation.creation_id }}">
+            <select name="source_id" required style="min-width:220px;flex:1 1 240px;width:auto;">
+                <option value="">— Associer un personnage —</option>
+                {% for per in all_persons %}
+                <option value="{{ per.person_id }}">{{ per.person_name }}{% if per.birth_year %} ({{ per.birth_year }}{% if per.death_year %}–{{ per.death_year }}{% endif %}){% endif %}</option>
+                {% endfor %}
+            </select>
+            <select name="relation_type" style="width:auto;flex:0 0 auto;">
+                {% for rkey, rmeta in person_creation_relations.items() %}
+                <option value="{{ rkey }}">{{ rmeta[0] }} {{ rmeta[1] }}</option>
+                {% endfor %}
+            </select>
+            <button type="submit" class="secondary-button inline-button" style="width:auto;flex:0 0 auto;padding:.45rem .9rem;">➕ Associer</button>
+        </form>
+        {% endif %}
+    </div>
+</section>
+{% endif %}
+
+{% if creation.locations %}
+<section class="panel">
+    <div class="panel-head"><h2>📍 Lieux liés</h2><span>{{ creation.locations|length }}</span></div>
+    <div class="options-body">
+        <div class="event-locations-list">
+            {% for loc in creation.locations %}
+            <div class="event-location-item">
+                {% if loc.matched_city_slug %}
+                <a href="{{ url_for('web.city_detail', city_slug=loc.matched_city_slug) }}">{{ loc.matched_city_name }}</a>
+                {% else %}
+                <span>{{ loc.region }}{% if loc.region and loc.country %}, {% endif %}{{ loc.country }}</span>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</section>
+{% endif %}
+
+<!-- Photos -->
+<section class="panel">
+    <div class="panel-head">
+        <div>
+            <h2>📷 Photos</h2>
+            <span>{{ creation.photos|length }} photo{% if creation.photos|length != 1 %}s{% endif %}</span>
+        </div>
+        {% if is_editor %}
+        <button type="button" class="event-search-web-btn" id="cr-photo-search-btn">🔍 Rechercher sur le web</button>
+        {% endif %}
+    </div>
+    <div class="options-body">
+        {% if creation.photos %}
+        <div class="photo-gallery-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:.75rem;">
+            {% for ph in creation.photos %}
+            <div style="border-radius:10px;overflow:hidden;border:1px solid rgba(15,23,42,.1);background:#fff;">
+                <img src="{{ url_for('static', filename=ph.photo_path|thumb_url) }}" alt="{{ ph.caption or creation.creation_name }}" style="width:100%;height:150px;object-fit:cover;display:block;">
+                {% if is_editor %}
+                <div style="display:flex;gap:.35rem;padding:.4rem;">
+                    {% if not ph.is_primary %}
+                    <button type="button" class="cr-photo-prim-btn" data-id="{{ ph.creation_photo_id }}" style="font-size:.75rem;padding:.2rem .45rem;cursor:pointer;">⭐ Principale</button>
+                    {% endif %}
+                    <button type="button" class="cr-photo-del-btn" data-id="{{ ph.creation_photo_id }}" style="font-size:.75rem;padding:.2rem .45rem;cursor:pointer;margin-left:auto;">🗑️</button>
+                </div>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p style="opacity:.65;">Aucune photo pour l'instant.</p>
+        {% endif %}
+    </div>
+</section>
+
+<!-- Photo Search Modal -->
+<div class="photo-search-modal" id="cr-photo-modal" style="display:none;">
+    <div class="photo-search-modal-backdrop"></div>
+    <div class="photo-search-modal-content" style="max-width:1100px;">
+        <div class="photo-search-modal-header">
+            <h3>🔍 Recherche de photos — {{ creation.creation_name }}</h3>
+            <button type="button" class="photo-search-modal-close">&times;</button>
+        </div>
+        <div class="photo-search-tabs" style="align-items:center;">
+            <button type="button" class="photo-search-tab active" data-tab="auto">🌐 Recherche auto</button>
+            <button type="button" class="photo-search-tab" data-tab="manual">🔎 Recherche manuelle</button>
+            <select id="cr-photo-lang" style="margin-left:auto;width:auto;padding:.22rem .55rem;font-size:.8rem;border-radius:8px;border:1px solid rgba(15,23,42,.18);background:#fff;">
+                <option value="auto">🌐 EN+FR</option>
+                <option value="en">🇬🇧 EN</option>
+                <option value="fr">🇫🇷 FR</option>
+            </select>
+        </div>
+        <div class="photo-search-modal-body">
+            <div id="cr-auto-panel">
+                <p class="helper-text" id="cr-auto-status"></p>
+                <div class="photo-search-grid" id="cr-auto-grid"></div>
+            </div>
+            <div id="cr-manual-panel" style="display:none;">
+                <div style="display:flex;gap:.5rem;margin-bottom:.75rem;">
+                    <input type="text" id="cr-manual-input" class="opt-input" placeholder="Mots-clés (FR ou EN)…" style="flex:1;">
+                    <button type="button" class="secondary-button inline-button" id="cr-manual-btn" style="width:auto;">🔎 Chercher</button>
+                </div>
+                <p class="helper-text" id="cr-manual-status"></p>
+                <div class="photo-search-grid" id="cr-manual-grid"></div>
+            </div>
+        </div>
+        <div class="photo-search-modal-footer" style="display:flex;justify-content:space-between;align-items:center;padding:.75rem 1rem;border-top:1px solid rgba(15,23,42,.08);">
+            <span id="cr-sel-count">0 sélectionnée(s)</span>
+            <button type="button" class="primary-button" id="cr-import-sel-btn" disabled>📥 Importer la sélection</button>
+        </div>
+    </div>
+</div>
+
+<script>
+(function() {
+    var slug = {{ creation.creation_slug|tojson }};
+    var perForm = document.getElementById('cr-add-person-form');
+    if (perForm) {
+        perForm.addEventListener('submit', function(e) {
+            e.preventDefault();
+            fetch('{{ url_for("web.relation_add") }}', { method: 'POST', body: new FormData(perForm) })
+                .then(function(r) { return r.json(); })
+                .then(function(d) { if (d.success) location.reload(); else alert(d.error || 'Erreur'); });
+        });
+    }
+    document.querySelectorAll('#creation-persons-panel .rel-delete-btn').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            if (!confirm('Retirer cette association ?')) return;
+            fetch('/relations/' + btn.dataset.relId + '/delete', { method: 'POST' }).then(function() { location.reload(); });
+        });
+    });
+    document.querySelectorAll('.cr-photo-del-btn').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            if (!confirm('Supprimer cette photo ?')) return;
+            fetch('/creations/' + encodeURIComponent(slug) + '/photos/' + btn.dataset.id + '/delete', { method: 'POST' }).then(function() { location.reload(); });
+        });
+    });
+    document.querySelectorAll('.cr-photo-prim-btn').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            fetch('/creations/' + encodeURIComponent(slug) + '/photos/' + btn.dataset.id + '/primary', { method: 'POST' }).then(function() { location.reload(); });
+        });
+    });
+
+    /* Photo search modal */
+    var modal = document.getElementById('cr-photo-modal');
+    var searchBtn = document.getElementById('cr-photo-search-btn');
+    var langEl = document.getElementById('cr-photo-lang');
+    var autoGrid = document.getElementById('cr-auto-grid');
+    var autoStatus = document.getElementById('cr-auto-status');
+    var manualGrid = document.getElementById('cr-manual-grid');
+    var manualStatus = document.getElementById('cr-manual-status');
+    var selCount = document.getElementById('cr-sel-count');
+    var importBtn = document.getElementById('cr-import-sel-btn');
+    var selected = {};
+    var autoLoaded = false;
+
+    if (langEl) {
+        var sl = localStorage.getItem('ccs-photo-lang');
+        if (sl && ['auto', 'en', 'fr'].indexOf(sl) !== -1) langEl.value = sl;
+        langEl.addEventListener('change', function() {
+            localStorage.setItem('ccs-photo-lang', langEl.value);
+            if (document.getElementById('cr-manual-panel').style.display !== 'none') doManual();
+            else { autoLoaded = false; loadAuto(); }
+        });
+    }
+    function getLang() { return langEl ? langEl.value : 'auto'; }
+    function updateSel() {
+        var n = Object.keys(selected).length;
+        selCount.textContent = n + ' sélectionnée(s)';
+        importBtn.disabled = n === 0;
+    }
+    function renderGrid(grid, imgs) {
+        grid.innerHTML = '';
+        imgs.forEach(function(img) {
+            var card = document.createElement('div');
+            card.className = 'photo-search-item';
+            card.style.cursor = 'pointer';
+            card.innerHTML = '<img src="' + img.thumb_url + '" loading="lazy" alt="">';
+            card.addEventListener('click', function() {
+                if (selected[img.url]) { delete selected[img.url]; card.classList.remove('selected'); }
+                else { selected[img.url] = img; card.classList.add('selected'); }
+                updateSel();
+            });
+            grid.appendChild(card);
+        });
+    }
+    function loadAuto() {
+        if (autoLoaded) return;
+        autoLoaded = true;
+        autoStatus.textContent = '⏳ Recherche en cours…';
+        autoGrid.innerHTML = '';
+        fetch('/creations/' + encodeURIComponent(slug) + '/photos/search?lang=' + encodeURIComponent(getLang()))
+            .then(function(r) { return r.json(); })
+            .then(function(d) {
+                if (d.images && d.images.length) { autoStatus.textContent = d.images.length + ' photos trouvées.'; renderGrid(autoGrid, d.images); }
+                else autoStatus.textContent = 'Aucune photo trouvée.';
+            });
+    }
+    function doManual() {
+        var q = document.getElementById('cr-manual-input').value.trim();
+        if (!q) return;
+        manualStatus.textContent = '⏳ Recherche « ' + q + ' »…';
+        manualGrid.innerHTML = '';
+        fetch('/creations/' + encodeURIComponent(slug) + '/photos/manual-search?q=' + encodeURIComponent(q) + '&lang=' + encodeURIComponent(getLang()))
+            .then(function(r) { return r.json(); })
+            .then(function(d) {
+                if (d.images && d.images.length) { manualStatus.textContent = d.images.length + ' résultats.'; renderGrid(manualGrid, d.images); }
+                else manualStatus.textContent = 'Aucun résultat.';
+            });
+    }
+    if (searchBtn) searchBtn.addEventListener('click', function() { modal.style.display = ''; loadAuto(); });
+    modal.querySelector('.photo-search-modal-close').addEventListener('click', function() { modal.style.display = 'none'; });
+    modal.querySelector('.photo-search-modal-backdrop').addEventListener('click', function() { modal.style.display = 'none'; });
+    modal.querySelectorAll('.photo-search-tab').forEach(function(tab) {
+        tab.addEventListener('click', function() {
+            modal.querySelectorAll('.photo-search-tab').forEach(function(t) { t.classList.remove('active'); });
+            tab.classList.add('active');
+            var isManual = tab.dataset.tab === 'manual';
+            document.getElementById('cr-auto-panel').style.display = isManual ? 'none' : '';
+            document.getElementById('cr-manual-panel').style.display = isManual ? '' : 'none';
+        });
+    });
+    document.getElementById('cr-manual-btn').addEventListener('click', doManual);
+    importBtn.addEventListener('click', function() {
+        var imgs = Object.values(selected);
+        if (!imgs.length) return;
+        importBtn.disabled = true;
+        fetch('/creations/' + encodeURIComponent(slug) + '/photos/import-web', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ images: imgs })
+        }).then(function(r) { return r.json(); }).then(function() { location.reload(); });
+    });
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,425 @@
+{% extends 'web/base.html' %}
+{% block body_class %}detail-page{% endblock %}
+
+{% block hero_title %}{% endblock %}
+
+{% block content %}
+{% set primary_photo = invention.photos | selectattr('is_primary') | first %}
+{% set is_editor = current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
+
+<section class="event-hero"{% if primary_photo %} style="--evt-hero-image: url('{{ url_for('static', filename=primary_photo.photo_path) }}')"{% endif %}>
+    <div class="event-hero-overlay"></div>
+    <article class="event-hero-content">
+        <div class="event-hero-top">
+            <p class="eyebrow">
+                <span class="badge">{{ category_emojis.get(invention.invention_category, '💡') }} {{ category_labels.get(invention.invention_category, invention.invention_category) }}</span>
+                {% if invention.invention_level == 1 %}<span class="event-level-major" title="Impact mondial">⭐</span>{% endif %}
+            </p>
+            <div class="event-hero-actions">
+                <a href="{{ url_for('web.inventions_list') }}" class="event-hero-btn">← Retour</a>
+                {% if is_editor %}
+                <form method="post" action="{{ url_for('web.invention_delete', invention_slug=invention.invention_slug) }}" onsubmit="return confirm('Supprimer cette invention ?');" style="margin:0;">
+                    <button type="submit" class="event-hero-btn event-hero-btn-danger">🗑️ Supprimer</button>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+        <h2>{{ invention.invention_name }}</h2>
+        <div class="event-hero-badges">
+            {% if invention.invention_year %}
+            <span class="event-hero-badge">📅 {{ invention.invention_year }}{% if invention.invention_date and invention.invention_date != (invention.invention_year|string) %} ({{ invention.invention_date }}){% endif %}</span>
+            {% endif %}
+            {% if invention.period_label %}
+            <span class="event-hero-badge">🕰️ {{ invention.period_label }}</span>
+            {% endif %}
+            {% if invention.inventor_text %}
+            <span class="event-hero-badge">🧑 {{ invention.inventor_text }}</span>
+            {% endif %}
+            {% if invention.patents %}
+            <span class="event-hero-badge">📜 {{ invention.patents|length }} brevet{% if invention.patents|length != 1 %}s{% endif %}</span>
+            {% endif %}
+        </div>
+    </article>
+</section>
+
+{% if invention.summary %}
+<div class="event-desc-row{% if primary_photo %} event-desc-row-has-photo{% endif %}">
+    <section class="panel">
+        <div class="panel-head"><h2>📝 Résumé</h2></div>
+        <div class="options-body event-text-body">
+            {% for para in invention.summary.split('\n\n') %}<p>{{ para }}</p>{% endfor %}
+        </div>
+    </section>
+    {% if primary_photo %}
+    <section class="panel event-desc-photo-panel">
+        <img src="{{ url_for('static', filename=primary_photo.photo_path|thumb_url) }}" alt="{{ primary_photo.caption or invention.invention_name }}">
+        {% if primary_photo.caption %}<span class="event-desc-photo-caption">{{ primary_photo.caption }}</span>{% endif %}
+    </section>
+    {% endif %}
+</div>
+{% endif %}
+
+<div class="event-impacts-grid">
+    {% if invention.description %}
+    <section class="panel">
+        <div class="panel-head"><h2>💡 Description</h2></div>
+        <div class="options-body event-text-body">
+            {% for para in invention.description.split('\n\n') %}<p>{{ para }}</p>{% endfor %}
+        </div>
+    </section>
+    {% endif %}
+    {% if invention.how_it_works %}
+    <section class="panel">
+        <div class="panel-head"><h2>⚙️ Fonctionnement</h2></div>
+        <div class="options-body event-text-body">
+            {% for para in invention.how_it_works.split('\n\n') %}<p>{{ para }}</p>{% endfor %}
+        </div>
+    </section>
+    {% endif %}
+</div>
+
+{% if invention.impact_society %}
+<section class="panel">
+    <div class="panel-head"><h2>🌍 Impact sur la société</h2></div>
+    <div class="options-body event-text-body">
+        {% for para in invention.impact_society.split('\n\n') %}<p>{{ para }}</p>{% endfor %}
+    </div>
+</section>
+{% endif %}
+
+<!-- Brevets officiels -->
+{% if invention.patents or is_editor %}
+<section class="panel" id="invention-patents-panel">
+    <div class="panel-head">
+        <h2>📜 Brevets officiels</h2>
+        <span>{{ invention.patents|length }} brevet{% if invention.patents|length != 1 %}s{% endif %}</span>
+    </div>
+    <div class="options-body">
+        {% if invention.patents %}
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:.65rem;">
+            {% for pat in invention.patents %}
+            <div style="display:flex;align-items:flex-start;gap:.65rem;padding:.65rem .8rem;border-radius:10px;border:1px solid rgba(15,23,42,.1);background:rgba(255,255,255,.8);">
+                <div style="flex:1;min-width:0;">
+                    <div style="font-weight:700;">
+                        {% if pat.patent_url %}
+                        <a href="{{ pat.patent_url }}" target="_blank" rel="noopener" style="text-decoration:underline;">📜 {{ pat.patent_number }} ↗</a>
+                        {% else %}
+                        📜 {{ pat.patent_number }}
+                        {% endif %}
+                        {% if pat.patent_office %}<span style="font-size:.8rem;opacity:.75;"> · {{ pat.patent_office }}</span>{% endif %}
+                        {% if pat.patent_date %}<span style="font-size:.8rem;opacity:.75;"> · {{ pat.patent_date }}</span>{% endif %}
+                    </div>
+                    {% if pat.patent_title %}<div style="font-size:.86rem;margin-top:.2rem;">{{ pat.patent_title }}</div>{% endif %}
+                    {% if pat.notes %}<div style="font-size:.8rem;opacity:.7;margin-top:.15rem;">{{ pat.notes }}</div>{% endif %}
+                </div>
+                {% if is_editor %}
+                <button type="button" class="pat-del-btn" data-pat-id="{{ pat.patent_id }}" title="Supprimer ce brevet" style="width:24px;height:24px;min-width:24px;flex:0 0 24px;padding:0;border-radius:999px;border:1px solid rgba(15,23,42,.15);background:transparent;cursor:pointer;font-size:.75rem;">✕</button>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p style="opacity:.65;margin:0 0 .75rem;">Aucun brevet officiel lié pour l'instant.</p>
+        {% endif %}
+
+        {% if is_editor %}
+        <form id="inv-add-patent-form" style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin-top:.85rem;padding-top:.75rem;border-top:1px solid rgba(15,23,42,.08);">
+            <input type="text" name="patent_number" required placeholder="N° brevet (ex: US821393)" style="width:170px;">
+            <input type="text" name="patent_office" placeholder="Office (USPTO, OEB, INPI…)" style="width:150px;">
+            <input type="text" name="patent_date" placeholder="Date (YYYY-MM-DD)" style="width:130px;">
+            <input type="text" name="patent_title" placeholder="Titre officiel" style="flex:1 1 180px;">
+            <input type="url" name="patent_url" placeholder="URL officielle (auto Google Patents si vide)" style="flex:1 1 200px;">
+            <button type="submit" class="secondary-button inline-button" style="width:auto;flex:0 0 auto;padding:.45rem .9rem;">➕ Ajouter brevet</button>
+        </form>
+        {% endif %}
+    </div>
+</section>
+{% endif %}
+
+<!-- Inventeurs / Personnages associés -->
+{% if related_persons or is_editor %}
+<section class="panel" id="invention-persons-panel">
+    <div class="panel-head">
+        <h2>🧑 Inventeurs / Personnages associés</h2>
+        <span>{{ related_persons|length }} personnage{% if related_persons|length != 1 %}s{% endif %}</span>
+    </div>
+    <div class="options-body">
+        {% if related_persons %}
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:.65rem;">
+            {% for p in related_persons %}
+            <div style="display:flex;align-items:center;gap:.75rem;padding:.6rem .75rem;border-radius:10px;border:1px solid rgba(15,23,42,.08);background:rgba(255,255,255,.75);">
+                {% if p.photo_path %}
+                <a href="{{ url_for('web.person_detail', person_slug=p.person_slug) }}" target="_blank" rel="noopener" style="flex-shrink:0;">
+                    <img src="{{ url_for('static', filename=p.photo_path|thumb_url) }}" alt="{{ p.person_name }}" style="width:48px;height:48px;object-fit:cover;border-radius:50%;display:block;">
+                </a>
+                {% endif %}
+                <div style="min-width:0;flex:1;">
+                    <a href="{{ url_for('web.person_detail', person_slug=p.person_slug) }}" target="_blank" rel="noopener" style="font-weight:700;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ p.person_name }} ↗</a>
+                    <div style="font-size:.82rem;opacity:.8;margin-top:.15rem;">
+                        <span>{{ p.relation_emoji }} {{ p.relation_label }}</span>
+                        {% if p.birth_year %} · <span>{{ p.birth_year }}{% if p.death_year %}–{{ p.death_year }}{% endif %}</span>{% endif %}
+                    </div>
+                </div>
+                {% if is_editor %}
+                <button type="button" class="rel-delete-btn" data-rel-id="{{ p.relation_id }}" title="Retirer l'association" style="width:26px;height:26px;min-width:26px;flex:0 0 26px;padding:0;border-radius:999px;border:1px solid rgba(15,23,42,.15);background:transparent;cursor:pointer;font-size:.78rem;">✕</button>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p style="opacity:.65;margin:0 0 .75rem;">Aucun personnage associé pour l'instant.</p>
+        {% endif %}
+
+        {% if is_editor %}
+        <form id="inv-add-person-form" style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin-top:.85rem;padding-top:.75rem;border-top:1px solid rgba(15,23,42,.08);">
+            <input type="hidden" name="source_type" value="person">
+            <input type="hidden" name="target_type" value="invention">
+            <input type="hidden" name="target_id" value="{{ invention.invention_id }}">
+            <select name="source_id" required style="min-width:220px;flex:1 1 240px;width:auto;">
+                <option value="">— Associer un personnage —</option>
+                {% for per in all_persons %}
+                <option value="{{ per.person_id }}">{{ per.person_name }}{% if per.birth_year %} ({{ per.birth_year }}{% if per.death_year %}–{{ per.death_year }}{% endif %}){% endif %}</option>
+                {% endfor %}
+            </select>
+            <select name="relation_type" style="width:auto;flex:0 0 auto;">
+                {% for rkey, rmeta in person_invention_relations.items() %}
+                <option value="{{ rkey }}">{{ rmeta[0] }} {{ rmeta[1] }}</option>
+                {% endfor %}
+            </select>
+            <button type="submit" class="secondary-button inline-button" style="width:auto;flex:0 0 auto;padding:.45rem .9rem;">➕ Associer</button>
+        </form>
+        {% endif %}
+    </div>
+</section>
+{% endif %}
+
+<!-- Lieux -->
+{% if invention.locations %}
+<section class="panel">
+    <div class="panel-head"><h2>📍 Lieux liés</h2><span>{{ invention.locations|length }}</span></div>
+    <div class="options-body">
+        <div class="event-locations-list">
+            {% for loc in invention.locations %}
+            <div class="event-location-item">
+                {% if loc.matched_city_slug %}
+                <a href="{{ url_for('web.city_detail', city_slug=loc.matched_city_slug) }}">{{ loc.matched_city_name }}</a>
+                {% else %}
+                <span>{{ loc.region }}{% if loc.region and loc.country %}, {% endif %}{{ loc.country }}</span>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</section>
+{% endif %}
+
+<!-- Photos -->
+<section class="panel">
+    <div class="panel-head">
+        <div>
+            <h2>📷 Photos</h2>
+            <span>{{ invention.photos|length }} photo{% if invention.photos|length != 1 %}s{% endif %}</span>
+        </div>
+        {% if is_editor %}
+        <button type="button" class="event-search-web-btn" id="inv-photo-search-btn">🔍 Rechercher sur le web</button>
+        {% endif %}
+    </div>
+    <div class="options-body">
+        {% if invention.photos %}
+        <div class="photo-gallery-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:.75rem;">
+            {% for ph in invention.photos %}
+            <div style="border-radius:10px;overflow:hidden;border:1px solid rgba(15,23,42,.1);background:#fff;">
+                <img src="{{ url_for('static', filename=ph.photo_path|thumb_url) }}" alt="{{ ph.caption or invention.invention_name }}" style="width:100%;height:150px;object-fit:cover;display:block;">
+                {% if is_editor %}
+                <div style="display:flex;gap:.35rem;padding:.4rem;">
+                    {% if not ph.is_primary %}
+                    <button type="button" class="inv-photo-prim-btn" data-id="{{ ph.invention_photo_id }}" style="font-size:.75rem;padding:.2rem .45rem;cursor:pointer;">⭐ Principale</button>
+                    {% endif %}
+                    <button type="button" class="inv-photo-del-btn" data-id="{{ ph.invention_photo_id }}" style="font-size:.75rem;padding:.2rem .45rem;cursor:pointer;margin-left:auto;">🗑️</button>
+                </div>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p style="opacity:.65;">Aucune photo pour l'instant.</p>
+        {% endif %}
+    </div>
+</section>
+
+<!-- Photo Search Modal -->
+<div class="photo-search-modal" id="inv-photo-modal" style="display:none;">
+    <div class="photo-search-modal-backdrop"></div>
+    <div class="photo-search-modal-content" style="max-width:1100px;">
+        <div class="photo-search-modal-header">
+            <h3>🔍 Recherche de photos — {{ invention.invention_name }}</h3>
+            <button type="button" class="photo-search-modal-close">&times;</button>
+        </div>
+        <div class="photo-search-tabs" style="align-items:center;">
+            <button type="button" class="photo-search-tab active" data-tab="auto">🌐 Recherche auto</button>
+            <button type="button" class="photo-search-tab" data-tab="manual">🔎 Recherche manuelle</button>
+            <select id="inv-photo-lang" style="margin-left:auto;width:auto;padding:.22rem .55rem;font-size:.8rem;border-radius:8px;border:1px solid rgba(15,23,42,.18);background:#fff;">
+                <option value="auto">🌐 EN+FR</option>
+                <option value="en">🇬🇧 EN</option>
+                <option value="fr">🇫🇷 FR</option>
+            </select>
+        </div>
+        <div class="photo-search-modal-body">
+            <div id="inv-auto-panel">
+                <p class="helper-text" id="inv-auto-status"></p>
+                <div class="photo-search-grid" id="inv-auto-grid"></div>
+            </div>
+            <div id="inv-manual-panel" style="display:none;">
+                <div style="display:flex;gap:.5rem;margin-bottom:.75rem;">
+                    <input type="text" id="inv-manual-input" class="opt-input" placeholder="Mots-clés (FR ou EN)…" style="flex:1;">
+                    <button type="button" class="secondary-button inline-button" id="inv-manual-btn" style="width:auto;">🔎 Chercher</button>
+                </div>
+                <p class="helper-text" id="inv-manual-status"></p>
+                <div class="photo-search-grid" id="inv-manual-grid"></div>
+            </div>
+        </div>
+        <div class="photo-search-modal-footer" style="display:flex;justify-content:space-between;align-items:center;padding:.75rem 1rem;border-top:1px solid rgba(15,23,42,.08);">
+            <span id="inv-sel-count">0 sélectionnée(s)</span>
+            <button type="button" class="primary-button" id="inv-import-sel-btn" disabled>📥 Importer la sélection</button>
+        </div>
+    </div>
+</div>
+
+<script>
+(function() {
+    var slug = {{ invention.invention_slug|tojson }};
+    var patForm = document.getElementById('inv-add-patent-form');
+    if (patForm) {
+        patForm.addEventListener('submit', function(e) {
+            e.preventDefault();
+            fetch('/inventions/' + encodeURIComponent(slug) + '/patents/add', { method: 'POST', body: new FormData(patForm) })
+                .then(function(r) { return r.json(); })
+                .then(function(d) { if (d.success) location.reload(); else alert(d.error || 'Erreur'); });
+        });
+    }
+    document.querySelectorAll('.pat-del-btn').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            if (!confirm('Supprimer ce brevet ?')) return;
+            fetch('/inventions/' + encodeURIComponent(slug) + '/patents/' + btn.dataset.patId + '/delete', { method: 'POST' })
+                .then(function() { location.reload(); });
+        });
+    });
+    var perForm = document.getElementById('inv-add-person-form');
+    if (perForm) {
+        perForm.addEventListener('submit', function(e) {
+            e.preventDefault();
+            fetch('{{ url_for("web.relation_add") }}', { method: 'POST', body: new FormData(perForm) })
+                .then(function(r) { return r.json(); })
+                .then(function(d) { if (d.success) location.reload(); else alert(d.error || 'Erreur'); });
+        });
+    }
+    document.querySelectorAll('#invention-persons-panel .rel-delete-btn').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            if (!confirm('Retirer cette association ?')) return;
+            fetch('/relations/' + btn.dataset.relId + '/delete', { method: 'POST' }).then(function() { location.reload(); });
+        });
+    });
+    document.querySelectorAll('.inv-photo-del-btn').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            if (!confirm('Supprimer cette photo ?')) return;
+            fetch('/inventions/' + encodeURIComponent(slug) + '/photos/' + btn.dataset.id + '/delete', { method: 'POST' }).then(function() { location.reload(); });
+        });
+    });
+    document.querySelectorAll('.inv-photo-prim-btn').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            fetch('/inventions/' + encodeURIComponent(slug) + '/photos/' + btn.dataset.id + '/primary', { method: 'POST' }).then(function() { location.reload(); });
+        });
+    });
+
+    /* Photo search modal */
+    var modal = document.getElementById('inv-photo-modal');
+    var searchBtn = document.getElementById('inv-photo-search-btn');
+    var langEl = document.getElementById('inv-photo-lang');
+    var autoGrid = document.getElementById('inv-auto-grid');
+    var autoStatus = document.getElementById('inv-auto-status');
+    var manualGrid = document.getElementById('inv-manual-grid');
+    var manualStatus = document.getElementById('inv-manual-status');
+    var selCount = document.getElementById('inv-sel-count');
+    var importBtn = document.getElementById('inv-import-sel-btn');
+    var selected = {};
+    var autoLoaded = false;
+
+    if (langEl) {
+        var sl = localStorage.getItem('ccs-photo-lang');
+        if (sl && ['auto', 'en', 'fr'].indexOf(sl) !== -1) langEl.value = sl;
+        langEl.addEventListener('change', function() {
+            localStorage.setItem('ccs-photo-lang', langEl.value);
+            if (document.getElementById('inv-manual-panel').style.display !== 'none') doManual();
+            else { autoLoaded = false; loadAuto(); }
+        });
+    }
+    function getLang() { return langEl ? langEl.value : 'auto'; }
+    function updateSel() {
+        var n = Object.keys(selected).length;
+        selCount.textContent = n + ' sélectionnée(s)';
+        importBtn.disabled = n === 0;
+    }
+    function renderGrid(grid, imgs) {
+        grid.innerHTML = '';
+        imgs.forEach(function(img) {
+            var card = document.createElement('div');
+            card.className = 'photo-search-item';
+            card.style.cursor = 'pointer';
+            card.innerHTML = '<img src="' + img.thumb_url + '" loading="lazy" alt="">';
+            card.addEventListener('click', function() {
+                if (selected[img.url]) { delete selected[img.url]; card.classList.remove('selected'); }
+                else { selected[img.url] = img; card.classList.add('selected'); }
+                updateSel();
+            });
+            grid.appendChild(card);
+        });
+    }
+    function loadAuto() {
+        if (autoLoaded) return;
+        autoLoaded = true;
+        autoStatus.textContent = '⏳ Recherche en cours…';
+        autoGrid.innerHTML = '';
+        fetch('/inventions/' + encodeURIComponent(slug) + '/photos/search?lang=' + encodeURIComponent(getLang()))
+            .then(function(r) { return r.json(); })
+            .then(function(d) {
+                if (d.images && d.images.length) { autoStatus.textContent = d.images.length + ' photos trouvées.'; renderGrid(autoGrid, d.images); }
+                else autoStatus.textContent = 'Aucune photo trouvée.';
+            });
+    }
+    function doManual() {
+        var q = document.getElementById('inv-manual-input').value.trim();
+        if (!q) return;
+        manualStatus.textContent = '⏳ Recherche « ' + q + ' »…';
+        manualGrid.innerHTML = '';
+        fetch('/inventions/' + encodeURIComponent(slug) + '/photos/manual-search?q=' + encodeURIComponent(q) + '&lang=' + encodeURIComponent(getLang()))
+            .then(function(r) { return r.json(); })
+            .then(function(d) {
+                if (d.images && d.images.length) { manualStatus.textContent = d.images.length + ' résultats.'; renderGrid(manualGrid, d.images); }
+                else manualStatus.textContent = 'Aucun résultat.';
+            });
+    }
+    if (searchBtn) searchBtn.addEventListener('click', function() { modal.style.display = ''; loadAuto(); });
+    modal.querySelector('.photo-search-modal-close').addEventListener('click', function() { modal.style.display = 'none'; });
+    modal.querySelector('.photo-search-modal-backdrop').addEventListener('click', function() { modal.style.display = 'none'; });
+    modal.querySelectorAll('.photo-search-tab').forEach(function(tab) {
+        tab.addEventListener('click', function() {
+            modal.querySelectorAll('.photo-search-tab').forEach(function(t) { t.classList.remove('active'); });
+            tab.classList.add('active');
+            var isManual = tab.dataset.tab === 'manual';
+            document.getElementById('inv-auto-panel').style.display = isManual ? 'none' : '';
+            document.getElementById('inv-manual-panel').style.display = isManual ? '' : 'none';
+        });
+    });
+    document.getElementById('inv-manual-btn').addEventListener('click', doManual);
+    importBtn.addEventListener('click', function() {
+        var imgs = Object.values(selected);
+        if (!imgs.length) return;
+        importBtn.disabled = true;
+        fetch('/inventions/' + encodeURIComponent(slug) + '/photos/import-web', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ images: imgs })
+        }).then(function(r) { return r.json(); }).then(function() { location.reload(); });
+    });
+})();
+</script>
+{% endblock %}

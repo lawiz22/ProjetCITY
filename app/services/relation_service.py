@@ -7,7 +7,7 @@ from typing import Any
 
 from flask import g
 
-ENTITY_TYPES = ("person", "monument", "city", "region", "country", "event", "legend")
+ENTITY_TYPES = ("person", "monument", "city", "region", "country", "event", "legend", "invention", "creation")
 
 PERSON_MONUMENT_RELATIONS: dict[str, tuple[str, str, str]] = {
     "architect":           ("🏗️", "Architecte", "Architect"),
@@ -21,9 +21,29 @@ PERSON_MONUMENT_RELATIONS: dict[str, tuple[str, str, str]] = {
     "associated":          ("🔗", "Associé", "Associated"),
 }
 
-RELATION_EMOJIS = {k: v[0] for k, v in PERSON_MONUMENT_RELATIONS.items()}
-RELATION_LABELS_FR = {k: v[1] for k, v in PERSON_MONUMENT_RELATIONS.items()}
-RELATION_LABELS_EN = {k: v[2] for k, v in PERSON_MONUMENT_RELATIONS.items()}
+PERSON_INVENTION_RELATIONS: dict[str, tuple[str, str, str]] = {
+    "inventor":    ("💡", "Inventeur", "Inventor"),
+    "co_inventor": ("⚙️", "Co-inventeur", "Co-inventor"),
+    "pioneer":     ("🔬", "Pionnier / Précurseur", "Pioneer"),
+    "associated":  ("🔗", "Associé", "Associated"),
+}
+
+PERSON_CREATION_RELATIONS: dict[str, tuple[str, str, str]] = {
+    "composer":   ("🎼", "Compositeur", "Composer"),
+    "painter":    ("🖼️", "Peintre", "Painter"),
+    "sculptor":   ("🗿", "Sculpteur", "Sculptor"),
+    "author":     ("✍️", "Auteur / Écrivain", "Author"),
+    "director":   ("🎬", "Réalisateur", "Director"),
+    "musician":   ("🎵", "Musicien / Artiste", "Musician / Artist"),
+    "performer":  ("🎤", "Interprète", "Performer"),
+    "creator":    ("🎨", "Créateur", "Creator"),
+    "associated": ("🔗", "Associé", "Associated"),
+}
+
+_ALL_REL_META = {**PERSON_MONUMENT_RELATIONS, **PERSON_INVENTION_RELATIONS, **PERSON_CREATION_RELATIONS}
+RELATION_EMOJIS = {k: v[0] for k, v in _ALL_REL_META.items()}
+RELATION_LABELS_FR = {k: v[1] for k, v in _ALL_REL_META.items()}
+RELATION_LABELS_EN = {k: v[2] for k, v in _ALL_REL_META.items()}
 
 _CREATOR_KEYWORDS = (
     "architect", "architecte", "ingenieur", "engineer", "sculpteur", "sculptor",
@@ -1673,3 +1693,257 @@ def get_entity_event_suggestions(
             "event_name": matched["event_name"] if matched else None,
         })
     return items
+
+
+# ---------------------------------------------------------------------------
+# Person <-> Invention & Person <-> Creation relations
+# ---------------------------------------------------------------------------
+
+def _infer_creation_role(category: str | None) -> str:
+    return {
+        "musique": "composer",
+        "peinture": "painter",
+        "sculpture": "sculptor",
+        "livre": "author",
+        "film": "director",
+        "theatre": "author",
+        "bande_dessinee": "author",
+    }.get((category or "").lower(), "creator")
+
+
+def get_person_inventions(conn: Any, person_id: int) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        """SELECT r.relation_id, r.relation_type, r.role_detail, r.source,
+                  i.invention_id, i.invention_name, i.invention_slug,
+                  i.invention_year, i.period_label, i.invention_category,
+                  (SELECT ip.filename FROM dim_invention_photo ip
+                   WHERE ip.invention_id = i.invention_id
+                   ORDER BY ip.is_primary DESC, ip.photo_order ASC, ip.invention_photo_id ASC
+                   LIMIT 1) AS photo_filename
+           FROM entity_relation r
+           JOIN dim_invention i ON i.invention_id = r.target_id
+           WHERE r.source_type = 'person' AND r.source_id = ?
+             AND r.target_type = 'invention'
+           ORDER BY i.invention_year ASC NULLS LAST, i.invention_name ASC""",
+        (int(person_id),),
+    ).fetchall()
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        item = dict(row)
+        item["photo_path"] = (
+            f"images/inventions/{item['invention_slug']}/{item['photo_filename']}"
+            if item.get("photo_filename") else None
+        )
+        item["relation_emoji"] = RELATION_EMOJIS.get(item["relation_type"], "💡")
+        item["relation_label"] = RELATION_LABELS_FR.get(item["relation_type"], item["relation_type"])
+        out.append(item)
+    return out
+
+
+def get_invention_persons(conn: Any, invention_id: int) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        """SELECT r.relation_id, r.relation_type, r.role_detail, r.source,
+                  p.person_id, p.person_name, p.person_slug,
+                  p.birth_year, p.death_year, p.person_category,
+                  (SELECT pp.filename FROM dim_person_photo pp
+                   WHERE pp.person_id = p.person_id
+                   ORDER BY pp.is_primary DESC, pp.photo_order ASC, pp.person_photo_id ASC
+                   LIMIT 1) AS photo_filename
+           FROM entity_relation r
+           JOIN dim_person p ON p.person_id = r.source_id
+           WHERE r.source_type = 'person'
+             AND r.target_type = 'invention' AND r.target_id = ?
+           ORDER BY p.person_name ASC""",
+        (int(invention_id),),
+    ).fetchall()
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        item = dict(row)
+        item["photo_path"] = (
+            f"images/persons/{item['person_slug']}/{item['photo_filename']}"
+            if item.get("photo_filename") else None
+        )
+        item["relation_emoji"] = RELATION_EMOJIS.get(item["relation_type"], "💡")
+        item["relation_label"] = RELATION_LABELS_FR.get(item["relation_type"], item["relation_type"])
+        out.append(item)
+    return out
+
+
+def get_person_creations(conn: Any, person_id: int) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        """SELECT r.relation_id, r.relation_type, r.role_detail, r.source,
+                  c.creation_id, c.creation_name, c.creation_slug,
+                  c.creation_year, c.period_label, c.creation_category, c.creation_subcategory,
+                  (SELECT cp.filename FROM dim_creation_photo cp
+                   WHERE cp.creation_id = c.creation_id
+                   ORDER BY cp.is_primary DESC, cp.photo_order ASC, cp.creation_photo_id ASC
+                   LIMIT 1) AS photo_filename
+           FROM entity_relation r
+           JOIN dim_creation c ON c.creation_id = r.target_id
+           WHERE r.source_type = 'person' AND r.source_id = ?
+             AND r.target_type = 'creation'
+           ORDER BY c.creation_year ASC NULLS LAST, c.creation_name ASC""",
+        (int(person_id),),
+    ).fetchall()
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        item = dict(row)
+        item["photo_path"] = (
+            f"images/creations/{item['creation_slug']}/{item['photo_filename']}"
+            if item.get("photo_filename") else None
+        )
+        item["relation_emoji"] = RELATION_EMOJIS.get(item["relation_type"], "🎨")
+        item["relation_label"] = RELATION_LABELS_FR.get(item["relation_type"], item["relation_type"])
+        out.append(item)
+    return out
+
+
+def get_creation_persons(conn: Any, creation_id: int) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        """SELECT r.relation_id, r.relation_type, r.role_detail, r.source,
+                  p.person_id, p.person_name, p.person_slug,
+                  p.birth_year, p.death_year, p.person_category,
+                  (SELECT pp.filename FROM dim_person_photo pp
+                   WHERE pp.person_id = p.person_id
+                   ORDER BY pp.is_primary DESC, pp.photo_order ASC, pp.person_photo_id ASC
+                   LIMIT 1) AS photo_filename
+           FROM entity_relation r
+           JOIN dim_person p ON p.person_id = r.source_id
+           WHERE r.source_type = 'person'
+             AND r.target_type = 'creation' AND r.target_id = ?
+           ORDER BY p.person_name ASC""",
+        (int(creation_id),),
+    ).fetchall()
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        item = dict(row)
+        item["photo_path"] = (
+            f"images/persons/{item['person_slug']}/{item['photo_filename']}"
+            if item.get("photo_filename") else None
+        )
+        item["relation_emoji"] = RELATION_EMOJIS.get(item["relation_type"], "🎨")
+        item["relation_label"] = RELATION_LABELS_FR.get(item["relation_type"], item["relation_type"])
+        out.append(item)
+    return out
+
+
+def auto_link_person_inventions(
+    conn: Any,
+    *,
+    person_id: int | None = None,
+    invention_id: int | None = None,
+) -> dict[str, int]:
+    """Automatically link persons in dim_person with inventions in dim_invention via inventor_text & summary."""
+    persons = conn.execute(
+        "SELECT person_id, person_name, summary, biography, achievements FROM dim_person"
+        + (" WHERE person_id = ?" if person_id is not None else ""),
+        (int(person_id),) if person_id is not None else (),
+    ).fetchall()
+    inventions = conn.execute(
+        "SELECT invention_id, invention_name, inventor_text, summary FROM dim_invention"
+        + (" WHERE invention_id = ?" if invention_id is not None else ""),
+        (int(invention_id),) if invention_id is not None else (),
+    ).fetchall()
+    if not persons or not inventions:
+        return {"created": 0, "matched": 0}
+
+    created = 0
+    matched = 0
+    for inv in inventions:
+        inv_id = inv["invention_id"]
+        inv_text = _norm(inv["inventor_text"])
+        inv_sum = _norm(inv["summary"])
+        for p in persons:
+            pname = p["person_name"] or ""
+            is_hit = bool(
+                (inv_text and _find_person_name_match(pname, inv_text))
+                or (inv_sum and _find_person_name_match(pname, inv_sum))
+            )
+            if not is_hit:
+                continue
+            matched += 1
+            res = add_relation(conn, "person", p["person_id"], "invention", inv_id, "inventor", source="auto")
+            if res["created"]:
+                created += 1
+    if created:
+        conn.commit()
+    return {"created": created, "matched": matched}
+
+
+def auto_link_person_creations(
+    conn: Any,
+    *,
+    person_id: int | None = None,
+    creation_id: int | None = None,
+) -> dict[str, int]:
+    """Automatically link persons in dim_person with creations in dim_creation via creator_text & summary."""
+    persons = conn.execute(
+        "SELECT person_id, person_name, summary, biography, achievements FROM dim_person"
+        + (" WHERE person_id = ?" if person_id is not None else ""),
+        (int(person_id),) if person_id is not None else (),
+    ).fetchall()
+    creations = conn.execute(
+        "SELECT creation_id, creation_name, creator_text, creation_category, summary FROM dim_creation"
+        + (" WHERE creation_id = ?" if creation_id is not None else ""),
+        (int(creation_id),) if creation_id is not None else (),
+    ).fetchall()
+    if not persons or not creations:
+        return {"created": 0, "matched": 0}
+
+    created = 0
+    matched = 0
+    for cr in creations:
+        cr_id = cr["creation_id"]
+        cr_text = _norm(cr["creator_text"])
+        cr_sum = _norm(cr["summary"])
+        role = _infer_creation_role(cr["creation_category"])
+        for p in persons:
+            pname = p["person_name"] or ""
+            is_hit = bool(
+                (cr_text and _find_person_name_match(pname, cr_text))
+                or (cr_sum and _find_person_name_match(pname, cr_sum))
+            )
+            if not is_hit:
+                continue
+            matched += 1
+            res = add_relation(conn, "person", p["person_id"], "creation", cr_id, role, source="auto")
+            if res["created"]:
+                created += 1
+    if created:
+        conn.commit()
+    return {"created": created, "matched": matched}
+
+
+_INVENTOR_PROFILE_KEYWORDS = ("inventeur", "inventor", "brevet", "patent", "physicien", "chimiste", "scientifique")
+_ARTIST_PROFILE_KEYWORDS = (
+    "compositeur", "composer", "peintre", "painter", "ecrivain", "writer", "romancier", "poete",
+    "realisateur", "cineaste", "musicien", "musician", "chanteur", "sculpteur", "sculptor", "artiste",
+)
+
+
+def detect_person_achievement_target(
+    person: dict[str, Any],
+    related_monuments: list[dict[str, Any]] | None = None,
+    related_inventions: list[dict[str, Any]] | None = None,
+    related_creations: list[dict[str, Any]] | None = None,
+) -> str:
+    """Choose the primary achievement target ('monument', 'invention', 'creation', or 'event')."""
+    if related_monuments:
+        return "monument"
+    if related_inventions:
+        return "invention"
+    if related_creations:
+        return "creation"
+    cat = (person.get("person_category") or "").lower()
+    profile = _norm(" ".join(filter(None, (person.get("summary"), person.get("biography")))))
+    if any(kw in profile for kw in ("architecte", "architect", "urbaniste", "paysagiste", "cabinet d architecture", "agence d architecture")):
+        return "monument"
+    if cat in ("culture_musique", "culture_art", "culture_litterature", "culture_cinema") or any(
+        kw in profile for kw in _ARTIST_PROFILE_KEYWORDS
+    ):
+        return "creation"
+    if any(kw in profile for kw in _INVENTOR_PROFILE_KEYWORDS) or cat == "science":
+        return "invention"
+    if any(kw in profile for kw in _ARCHITECT_PROFILE_KEYWORDS):
+        return "monument"
+    return "event"

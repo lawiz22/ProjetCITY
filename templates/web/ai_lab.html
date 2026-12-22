@@ -41,6 +41,8 @@
     <button class="ailab-tab" data-ailab-tab="evenement">📅 Événement</button>
     <button class="ailab-tab" data-ailab-tab="personnage">🧑 Personnage</button>
     <button class="ailab-tab" data-ailab-tab="monument">🏛️ Monument</button>
+    <button class="ailab-tab" data-ailab-tab="invention">💡 Invention</button>
+    <button class="ailab-tab" data-ailab-tab="creation">🎨 Création</button>
     <button class="ailab-tab" data-ailab-tab="legende">👻 Légende</button>
     <button class="ailab-tab" data-ailab-tab="raffinement">🔬 Raffinement et ajout</button>
     <button class="ailab-tab" data-ailab-tab="validation">✅ Validation</button>
@@ -631,6 +633,134 @@
 </section>
 
 </div><!-- /ailab-tab-legende -->
+
+<!-- ==================== TAB: Invention ==================== -->
+<div class="ailab-tab-content" id="ailab-tab-invention">
+    <section class="panel">
+        <div class="panel-head"><h2>🎲 Suggérer une invention</h2></div>
+        <div class="options-body ai-lab-body">
+            <div style="display:flex;gap:.65rem;flex-wrap:wrap;align-items:flex-end;">
+                <div class="ai-lab-field" style="flex:1 1 180px;">
+                    <label class="opt-label" for="inv-suggest-category">Catégorie</label>
+                    <select id="inv-suggest-category" class="opt-input">
+                        <option value="">Toutes catégories</option>
+                        {% for k, lbl in invention_category_labels.items() %}
+                        <option value="{{ lbl }}">{{ invention_category_emojis[k] }} {{ lbl }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="ai-lab-field" style="flex:1 1 180px;">
+                    <label class="opt-label" for="inv-suggest-period">Période</label>
+                    <select id="inv-suggest-period" class="opt-input">
+                        <option value="">Toutes périodes</option>
+                        {% for pkey, plbl in period_options %}
+                        <option value="{{ plbl }}">{{ plbl }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <button type="button" class="opt-btn opt-btn-test" id="inv-suggest-btn">🎲 Suggérer une invention</button>
+            </div>
+            <div class="opt-test-result" id="inv-suggest-result" style="display:none;margin-top:.65rem;"></div>
+        </div>
+    </section>
+
+    <section class="panel ailab-step" id="step-invention-panel">
+        <div class="panel-head">
+            <h2>💡 Générer une fiche Invention <span class="ailab-check" id="step-invention-check">✓</span></h2>
+        </div>
+        <div class="options-body ai-lab-body">
+            <div class="ai-lab-field">
+                <label class="opt-label" for="ai-invention-input">Nom de l'invention</label>
+                <input type="text" id="ai-invention-input" class="opt-input" placeholder="ex: Machine à vapeur de Watt, Train à vapeur, Téléphone, Pénicilline" spellcheck="false">
+            </div>
+            <div class="ai-lab-field">
+                <label class="opt-label" for="ai-invention-prompt">Prompt (modifiable)</label>
+                <textarea id="ai-invention-prompt" class="opt-input ai-lab-prompt" rows="12" spellcheck="false">{{ prompt_invention }}</textarea>
+            </div>
+            <div class="opt-actions">
+                <button type="button" class="opt-btn opt-btn-save" id="ai-invention-generate">🚀 Générer l'invention</button>
+            </div>
+            <div class="ai-lab-field" id="ai-invention-result-wrap" style="display:none;">
+                <label class="opt-label">Résultat</label>
+                <textarea id="ai-invention-result" class="opt-input ai-lab-result" rows="26"></textarea>
+                <div style="display:flex;gap:.5rem;margin-top:.5rem;">
+                    <button type="button" class="opt-btn opt-btn-test" id="ai-invention-copy">📋 Copier</button>
+                    <button type="button" class="opt-btn opt-btn-save" id="ai-invention-import">📥 Importer l'invention</button>
+                </div>
+                <div class="opt-test-result" id="ai-invention-import-result" style="display:none;"></div>
+            </div>
+        </div>
+    </section>
+</div><!-- /ailab-tab-invention -->
+
+<!-- ==================== TAB: Création ==================== -->
+<div class="ailab-tab-content" id="ailab-tab-creation">
+    <section class="panel">
+        <div class="panel-head"><h2>🎲 Suggérer une création</h2></div>
+        <div class="options-body ai-lab-body">
+            <div style="display:flex;gap:.65rem;flex-wrap:wrap;align-items:flex-end;">
+                <div class="ai-lab-field" style="flex:1 1 160px;">
+                    <label class="opt-label" for="cr-suggest-category">Catégorie</label>
+                    <select id="cr-suggest-category" class="opt-input">
+                        <option value="">Toutes catégories</option>
+                        {% for k, lbl in creation_category_labels.items() %}
+                        <option value="{{ k }}">{{ creation_category_emojis[k] }} {{ lbl }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="ai-lab-field" style="flex:1 1 160px;">
+                    <label class="opt-label" for="cr-suggest-subcategory">Sous-catégorie</label>
+                    <select id="cr-suggest-subcategory" class="opt-input">
+                        <option value="">Toutes sous-catégories</option>
+                    </select>
+                </div>
+                <div class="ai-lab-field" style="flex:1 1 150px;">
+                    <label class="opt-label" for="cr-suggest-period">Période</label>
+                    <select id="cr-suggest-period" class="opt-input">
+                        <option value="">Toutes périodes</option>
+                        {% for pkey, plbl in period_options %}
+                        <option value="{{ plbl }}">{{ plbl }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="ai-lab-field" style="flex:1 1 160px;">
+                    <label class="opt-label" for="cr-suggest-creator">Artiste / Créateur (opt.)</label>
+                    <input type="text" id="cr-suggest-creator" class="opt-input" placeholder="ex: J.S. Bach, Monet, Pink Floyd">
+                </div>
+                <button type="button" class="opt-btn opt-btn-test" id="cr-suggest-btn">🎲 Suggérer une création</button>
+            </div>
+            <div class="opt-test-result" id="cr-suggest-result" style="display:none;margin-top:.65rem;"></div>
+        </div>
+    </section>
+
+    <section class="panel ailab-step" id="step-creation-panel">
+        <div class="panel-head">
+            <h2>🎨 Générer une fiche Création <span class="ailab-check" id="step-creation-check">✓</span></h2>
+        </div>
+        <div class="options-body ai-lab-body">
+            <div class="ai-lab-field">
+                <label class="opt-label" for="ai-creation-input">Titre de la création (œuvre, opéra, messe, album, livre, tableau, film…)</label>
+                <input type="text" id="ai-creation-input" class="opt-input" placeholder="ex: Messe en si mineur (J.S. Bach), Les Nymphéas (Monet), The Dark Side of the Moon (Pink Floyd)" spellcheck="false">
+            </div>
+            <div class="ai-lab-field">
+                <label class="opt-label" for="ai-creation-prompt">Prompt (modifiable)</label>
+                <textarea id="ai-creation-prompt" class="opt-input ai-lab-prompt" rows="12" spellcheck="false">{{ prompt_creation }}</textarea>
+            </div>
+            <div class="opt-actions">
+                <button type="button" class="opt-btn opt-btn-save" id="ai-creation-generate">🚀 Générer la création</button>
+            </div>
+            <div class="ai-lab-field" id="ai-creation-result-wrap" style="display:none;">
+                <label class="opt-label">Résultat</label>
+                <textarea id="ai-creation-result" class="opt-input ai-lab-result" rows="26"></textarea>
+                <div style="display:flex;gap:.5rem;margin-top:.5rem;">
+                    <button type="button" class="opt-btn opt-btn-test" id="ai-creation-copy">📋 Copier</button>
+                    <button type="button" class="opt-btn opt-btn-save" id="ai-creation-import">📥 Importer la création</button>
+                </div>
+                <div class="opt-test-result" id="ai-creation-import-result" style="display:none;"></div>
+            </div>
+        </div>
+    </section>
+</div><!-- /ailab-tab-creation -->
 
 <!-- ==================== TAB: Pays ==================== -->
 <div class="ailab-tab-content active" id="ailab-tab-pays">
@@ -5506,6 +5636,231 @@
                 setTimeout(function() { stepPanel.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 150);
             }
         }
+    })();
+
+    /* =====================================================================
+     * TAB: INVENTION & CRÉATION — Suggest + Generate + Import + Deep-links
+     * ===================================================================== */
+    (function() {
+        var crSubMap = {{ creation_subcategories|tojson }};
+        var crCatSel = document.getElementById('cr-suggest-category');
+        var crSubSel = document.getElementById('cr-suggest-subcategory');
+        function syncCrSub() {
+            if (!crCatSel || !crSubSel) return;
+            var cat = crCatSel.value;
+            crSubSel.innerHTML = '<option value="">Toutes sous-catégories</option>';
+            if (cat && crSubMap[cat]) {
+                crSubMap[cat].forEach(function(pair) {
+                    var o = document.createElement('option');
+                    o.value = pair[1];
+                    o.textContent = pair[1];
+                    crSubSel.appendChild(o);
+                });
+            }
+        }
+        if (crCatSel) crCatSel.addEventListener('change', syncCrSub);
+        syncCrSub();
+
+        function wireEntityTab(cfg) {
+            var suggestBtn = document.getElementById(cfg.suggestBtnId);
+            var suggestRes = document.getElementById(cfg.suggestResId);
+            var inputEl = document.getElementById(cfg.inputId);
+            var promptEl = document.getElementById(cfg.promptId);
+            var genBtn = document.getElementById(cfg.genBtnId);
+            var resWrap = document.getElementById(cfg.resWrapId);
+            var resArea = document.getElementById(cfg.resAreaId);
+            var copyBtn = document.getElementById(cfg.copyBtnId);
+            var importBtn = document.getElementById(cfg.importBtnId);
+            var importRes = document.getElementById(cfg.importResId);
+            var checkEl = document.getElementById(cfg.checkId);
+            var stepPanel = document.getElementById(cfg.stepPanelId);
+
+            if (suggestBtn && suggestRes) {
+                suggestBtn.addEventListener('click', function() {
+                    suggestBtn.disabled = true;
+                    suggestBtn.textContent = '⏳ Suggestion…';
+                    suggestRes.style.display = '';
+                    suggestRes.className = 'opt-test-result opt-test-pending';
+                    suggestRes.textContent = 'Interrogation de l\'IA…';
+                    var fd = new FormData();
+                    ProjetCityAI.append(fd);
+                    cfg.fillSuggestFd(fd);
+                    fetch(cfg.suggestUrl, { method: 'POST', body: fd })
+                        .then(function(r) { return r.json(); })
+                        .then(function(d) {
+                            suggestBtn.disabled = false;
+                            suggestBtn.textContent = cfg.suggestLabel;
+                            if (d.success) {
+                                var name = d.reply.trim();
+                                suggestRes.className = 'opt-test-result opt-test-success';
+                                suggestRes.innerHTML = '✅ <strong>' + name.replace(/</g, '&lt;') + '</strong> '
+                                    + '<button type="button" class="opt-btn use-sug-btn" style="padding:.2rem .7rem;font-size:.85rem;margin-left:.5rem;">Utiliser →</button>';
+                                if (d.tokens_total !== undefined && tokenEl) tokenEl.textContent = d.tokens_total;
+                                suggestRes.querySelector('.use-sug-btn').addEventListener('click', function() {
+                                    inputEl.value = name;
+                                    if (promptEl && promptEl.value.includes('{CITY_INPUT}')) {
+                                        promptEl.value = promptEl.value.replace('{CITY_INPUT}', name);
+                                    }
+                                    if (stepPanel) stepPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                                });
+                            } else {
+                                suggestRes.className = 'opt-test-result opt-test-error';
+                                suggestRes.textContent = '❌ ' + (d.error || 'Erreur');
+                            }
+                        })
+                        .catch(function(err) {
+                            suggestBtn.disabled = false;
+                            suggestBtn.textContent = cfg.suggestLabel;
+                            suggestRes.className = 'opt-test-result opt-test-error';
+                            suggestRes.textContent = '❌ Erreur réseau : ' + err.message;
+                        });
+                });
+            }
+
+            if (genBtn) {
+                genBtn.addEventListener('click', function() {
+                    var val = inputEl.value.trim();
+                    if (!val) { alert(cfg.emptyAlert); return; }
+                    genBtn.disabled = true;
+                    genBtn.textContent = '⏳ Génération…';
+                    resWrap.style.display = '';
+                    resArea.value = 'Interrogation de ' + modelSelect.value + '…';
+                    var fd = new FormData();
+                    fd.append('city_input', val);
+                    ProjetCityAI.append(fd);
+                    fd.append('prompt_text', promptEl.value);
+                    fd.append('max_tokens', '4000');
+                    fetch(generateUrl, { method: 'POST', body: fd })
+                        .then(function(r) { return r.json(); })
+                        .then(function(d) {
+                            genBtn.disabled = false;
+                            genBtn.textContent = cfg.genLabel;
+                            if (d.success) {
+                                resArea.value = d.reply;
+                                if (d.tokens_total !== undefined && tokenEl) tokenEl.textContent = d.tokens_total;
+                                if (checkEl) checkEl.classList.add('visible');
+                            } else {
+                                resArea.value = '❌ ERREUR : ' + (d.error || 'Erreur');
+                            }
+                        })
+                        .catch(function(err) {
+                            genBtn.disabled = false;
+                            genBtn.textContent = cfg.genLabel;
+                            resArea.value = '❌ Erreur réseau : ' + err.message;
+                        });
+                });
+            }
+
+            if (copyBtn) {
+                copyBtn.addEventListener('click', function() {
+                    resArea.select();
+                    navigator.clipboard.writeText(resArea.value).then(function() {
+                        copyBtn.textContent = '✅ Copié!';
+                        setTimeout(function() { copyBtn.textContent = '📋 Copier'; }, 2000);
+                    });
+                });
+            }
+
+            if (importBtn) {
+                importBtn.addEventListener('click', function() {
+                    var txt = resArea.value.trim();
+                    if (!txt) { alert('Aucun résultat à importer.'); return; }
+                    importBtn.disabled = true;
+                    importBtn.textContent = '⏳ Import…';
+                    importRes.style.display = '';
+                    importRes.className = 'opt-test-result opt-test-pending';
+                    importRes.textContent = 'Importation…';
+                    var fd = new FormData();
+                    fd.append(cfg.importField, txt);
+                    fetch(cfg.importUrl, { method: 'POST', body: fd })
+                        .then(function(r) { return r.json(); })
+                        .then(function(d) {
+                            importBtn.disabled = false;
+                            importBtn.textContent = cfg.importLabel;
+                            if (d.success) {
+                                importRes.className = 'opt-test-result opt-test-success';
+                                importRes.innerHTML = '✅ <strong>' + (d[cfg.nameKey] || '') + '</strong> importé!<br>'
+                                    + '<a href="' + d.redirect + '" style="color:inherit;font-weight:700;">→ Voir la fiche</a>';
+                                var photoMsgs = {
+                                    imported: 'Photo importée automatiquement.',
+                                    existing: 'Photos existantes conservées.',
+                                    unmatched: 'Aucune photo suffisamment fiable. Fiche créée sans photo.',
+                                    failed: 'Import photo impossible. La fiche est enregistrée.'
+                                };
+                                if (d.photo_status && photoMsgs[d.photo_status]) {
+                                    importRes.append(document.createElement('br'), photoMsgs[d.photo_status]);
+                                }
+                            } else {
+                                importRes.className = 'opt-test-result opt-test-error';
+                                importRes.textContent = '❌ ' + (d.error || 'Erreur');
+                            }
+                        })
+                        .catch(function(err) {
+                            importBtn.disabled = false;
+                            importBtn.textContent = cfg.importLabel;
+                            importRes.className = 'opt-test-result opt-test-error';
+                            importRes.textContent = '❌ Erreur réseau : ' + err.message;
+                        });
+                });
+            }
+
+            /* Deep-link support: ?tab=<tabName>&<param>=... */
+            var qs = new URLSearchParams(window.location.search);
+            if (qs.get('tab') === cfg.tabName) {
+                document.querySelectorAll('.ailab-tab').forEach(function(b) { b.classList.remove('active'); });
+                document.querySelectorAll('.ailab-tab-content').forEach(function(c) { c.classList.remove('active'); });
+                var tBtn = document.querySelector('.ailab-tab[data-ailab-tab="' + cfg.tabName + '"]');
+                var tPane = document.getElementById('ailab-tab-' + cfg.tabName);
+                if (tBtn) tBtn.classList.add('active');
+                if (tPane) tPane.classList.add('active');
+                var pre = (qs.get(cfg.deepParam) || '').trim();
+                if (pre && inputEl) {
+                    inputEl.value = pre;
+                    if (promptEl && promptEl.value.includes('{CITY_INPUT}')) {
+                        promptEl.value = promptEl.value.replace('{CITY_INPUT}', pre);
+                    }
+                    if (stepPanel) setTimeout(function() { stepPanel.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 150);
+                }
+            }
+        }
+
+        wireEntityTab({
+            tabName: 'invention', deepParam: 'invention',
+            suggestBtnId: 'inv-suggest-btn', suggestResId: 'inv-suggest-result',
+            suggestUrl: '{{ url_for("web.ai_lab_suggest_invention") }}', suggestLabel: '🎲 Suggérer une invention',
+            fillSuggestFd: function(fd) {
+                fd.append('category', document.getElementById('inv-suggest-category').value);
+                fd.append('period', document.getElementById('inv-suggest-period').value);
+            },
+            inputId: 'ai-invention-input', promptId: 'ai-invention-prompt',
+            genBtnId: 'ai-invention-generate', genLabel: '🚀 Générer l\'invention',
+            resWrapId: 'ai-invention-result-wrap', resAreaId: 'ai-invention-result',
+            copyBtnId: 'ai-invention-copy', importBtnId: 'ai-invention-import',
+            importResId: 'ai-invention-import-result', checkId: 'step-invention-check',
+            stepPanelId: 'step-invention-panel', emptyAlert: 'Entrez un nom d\'invention.',
+            importField: 'invention_text', importUrl: '{{ url_for("web.invention_import") }}',
+            importLabel: '📥 Importer l\'invention', nameKey: 'invention_name'
+        });
+
+        wireEntityTab({
+            tabName: 'creation', deepParam: 'creation',
+            suggestBtnId: 'cr-suggest-btn', suggestResId: 'cr-suggest-result',
+            suggestUrl: '{{ url_for("web.ai_lab_suggest_creation") }}', suggestLabel: '🎲 Suggérer une création',
+            fillSuggestFd: function(fd) {
+                fd.append('category', document.getElementById('cr-suggest-category').value);
+                fd.append('subcategory', document.getElementById('cr-suggest-subcategory').value);
+                fd.append('period', document.getElementById('cr-suggest-period').value);
+                fd.append('creator', document.getElementById('cr-suggest-creator').value);
+            },
+            inputId: 'ai-creation-input', promptId: 'ai-creation-prompt',
+            genBtnId: 'ai-creation-generate', genLabel: '🚀 Générer la création',
+            resWrapId: 'ai-creation-result-wrap', resAreaId: 'ai-creation-result',
+            copyBtnId: 'ai-creation-copy', importBtnId: 'ai-creation-import',
+            importResId: 'ai-creation-import-result', checkId: 'step-creation-check',
+            stepPanelId: 'step-creation-panel', emptyAlert: 'Entrez un titre de création.',
+            importField: 'creation_text', importUrl: '{{ url_for("web.creation_import") }}',
+            importLabel: '📥 Importer la création', nameKey: 'creation_name'
+        });
     })();
 
     /* =====================================================================

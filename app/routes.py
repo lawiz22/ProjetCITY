@@ -5506,6 +5506,30 @@ def ai_lab() -> str:
     cities_for_legend = [r["city_name"] for r in conn.execute(
         "SELECT city_name FROM dim_city ORDER BY LOWER(city_name), city_name"
     ).fetchall()]
+    # --- Inventions & Créations ---
+    from .services.invention_service import (
+        CATEGORY_EMOJIS as INV_CAT_EMOJIS,
+        CATEGORY_LABELS as INV_CAT_LABELS,
+        PERIOD_OPTIONS as INV_PERIOD_OPTIONS,
+    )
+    from .services.creation_service import (
+        CATEGORY_EMOJIS as CR_CAT_EMOJIS,
+        CATEGORY_LABELS as CR_CAT_LABELS,
+        CREATION_SUBCATEGORIES as CR_SUBCATEGORIES,
+        SUBCATEGORY_LABELS as CR_SUBCAT_LABELS,
+    )
+    prompt_invention = load_prompt("invention_data.txt")
+    prompt_refine_invention = load_prompt("invention_refine.txt")
+    prompt_creation = load_prompt("creation_data.txt")
+    prompt_refine_creation = load_prompt("creation_refine.txt")
+    inventions_for_refine = [dict(r) for r in conn.execute(
+        "SELECT invention_name, invention_slug, invention_year, period_label, invention_category "
+        "FROM dim_invention ORDER BY invention_year DESC NULLS LAST, LOWER(invention_name), invention_name"
+    ).fetchall()]
+    creations_for_refine = [dict(r) for r in conn.execute(
+        "SELECT creation_name, creation_slug, creation_year, period_label, creation_category, creation_subcategory "
+        "FROM dim_creation ORDER BY creation_year DESC NULLS LAST, LOWER(creation_name), creation_name"
+    ).fetchall()]
     # --- Refine: Ville / Région / Pays ---
     prompt_refine_city = load_prompt("city_refine.txt")
     prompt_refine_region = load_prompt("region_refine.txt")
@@ -5590,6 +5614,19 @@ def ai_lab() -> str:
         countries_for_legend=countries_for_legend,
         regions_for_legend=regions_for_legend,
         cities_for_legend=cities_for_legend,
+        prompt_invention=prompt_invention,
+        prompt_refine_invention=prompt_refine_invention,
+        invention_category_labels=INV_CAT_LABELS,
+        invention_category_emojis=INV_CAT_EMOJIS,
+        inventions_for_refine=inventions_for_refine,
+        period_options=INV_PERIOD_OPTIONS,
+        prompt_creation=prompt_creation,
+        prompt_refine_creation=prompt_refine_creation,
+        creation_category_labels=CR_CAT_LABELS,
+        creation_category_emojis=CR_CAT_EMOJIS,
+        creation_subcategories=CR_SUBCATEGORIES,
+        creation_subcategory_labels=CR_SUBCAT_LABELS,
+        creations_for_refine=creations_for_refine,
         prompt_refine_city=prompt_refine_city,
         prompt_refine_region=prompt_refine_region,
         prompt_refine_country=prompt_refine_country,
@@ -7689,14 +7726,20 @@ def person_detail(person_slug: str) -> str:
     from .services.person_service import get_person, CATEGORY_LABELS, CATEGORY_EMOJIS
     from .services.city_photos import count_missing_photos
     from .services.event_service import CATEGORY_EMOJIS as EVENT_CATEGORY_EMOJIS
+    from .services.invention_service import CATEGORY_EMOJIS as INVENTION_CATEGORY_EMOJIS
+    from .services.creation_service import CATEGORY_EMOJIS as CREATION_CATEGORY_EMOJIS, SUBCATEGORY_LABELS as CREATION_SUBCATEGORY_LABELS
     from .services.relation_service import (
+        detect_person_achievement_target,
         get_entity_event_suggestions,
         get_entity_suggestions,
+        get_person_creations,
         get_person_events,
+        get_person_inventions,
         get_person_monuments,
-        is_monument_creator,
         parse_achievements_event_items,
         parse_achievements_items,
+        PERSON_CREATION_RELATIONS,
+        PERSON_INVENTION_RELATIONS,
         PERSON_MONUMENT_RELATIONS,
     )
 
@@ -7707,6 +7750,8 @@ def person_detail(person_slug: str) -> str:
         return redirect(url_for("web.persons_list"))
     related_monuments = get_person_monuments(conn, person["person_id"])
     related_events = get_person_events(conn, person["person_id"])
+    related_inventions = get_person_inventions(conn, person["person_id"])
+    related_creations = get_person_creations(conn, person["person_id"])
     all_monuments = [
         dict(r) for r in conn.execute(
             "SELECT monument_id, monument_name, monument_slug, construction_year FROM dim_monument ORDER BY monument_name ASC"
@@ -7717,7 +7762,19 @@ def person_detail(person_slug: str) -> str:
             "SELECT event_id, event_name, event_slug, event_year FROM dim_event ORDER BY event_name ASC"
         ).fetchall()
     ]
-    achievement_target = "monument" if is_monument_creator(person, related_monuments) else "event"
+    all_inventions = [
+        dict(r) for r in conn.execute(
+            "SELECT invention_id, invention_name, invention_slug, invention_year FROM dim_invention ORDER BY invention_name ASC"
+        ).fetchall()
+    ]
+    all_creations = [
+        dict(r) for r in conn.execute(
+            "SELECT creation_id, creation_name, creation_slug, creation_year FROM dim_creation ORDER BY creation_name ASC"
+        ).fetchall()
+    ]
+    achievement_target = detect_person_achievement_target(
+        person, related_monuments, related_inventions, related_creations
+    )
     if achievement_target == "monument":
         achievement_items = parse_achievements_items(
             person.get("achievements") or "",
@@ -7729,7 +7786,7 @@ def person_detail(person_slug: str) -> str:
             conn, "person", person["person_id"], "monument", related_monuments, all_monuments
         )
         discovered_events = []
-    else:
+    elif achievement_target == "event":
         achievement_items = parse_achievements_event_items(
             person.get("achievements") or "",
             related_events,
@@ -7740,6 +7797,27 @@ def person_detail(person_slug: str) -> str:
         discovered_events = get_entity_event_suggestions(
             conn, "person", person["person_id"], related_events, all_events
         )
+    else:
+        # For invention/creation profiles, split bullets and link against existing inventions or creations
+        target_list = all_inventions if achievement_target == "invention" else all_creations
+        pseudo = [
+            {
+                "monument_name": r["invention_name"] if achievement_target == "invention" else r["creation_name"],
+                "monument_slug": r["invention_slug"] if achievement_target == "invention" else r["creation_slug"],
+                "construction_year": r["invention_year"] if achievement_target == "invention" else r["creation_year"],
+            }
+            for r in target_list
+        ]
+        url_fn = (
+            (lambda slug: url_for("web.invention_detail", invention_slug=slug))
+            if achievement_target == "invention"
+            else (lambda slug: url_for("web.creation_detail", creation_slug=slug))
+        )
+        achievement_items = parse_achievements_items(
+            person.get("achievements") or "", pseudo, [], url_fn
+        )
+        discovered_monuments = []
+        discovered_events = []
     return render_template(
         "web/person_detail.html",
         page_title=person["person_name"],
@@ -7747,12 +7825,21 @@ def person_detail(person_slug: str) -> str:
         category_labels=CATEGORY_LABELS,
         category_emojis=CATEGORY_EMOJIS,
         event_category_emojis=EVENT_CATEGORY_EMOJIS,
+        invention_category_emojis=INVENTION_CATEGORY_EMOJIS,
+        creation_category_emojis=CREATION_CATEGORY_EMOJIS,
+        creation_subcategory_labels=CREATION_SUBCATEGORY_LABELS,
         missing_photos_count=count_missing_photos(conn, "person", person_slug),
         related_monuments=related_monuments,
         related_events=related_events,
+        related_inventions=related_inventions,
+        related_creations=related_creations,
         all_monuments=all_monuments,
         all_events=all_events,
+        all_inventions=all_inventions,
+        all_creations=all_creations,
         person_monument_relations=PERSON_MONUMENT_RELATIONS,
+        person_invention_relations=PERSON_INVENTION_RELATIONS,
+        person_creation_relations=PERSON_CREATION_RELATIONS,
         achievement_target=achievement_target,
         achievement_items=achievement_items,
         discovered_monuments=discovered_monuments,
@@ -7779,10 +7866,16 @@ def person_import() -> Response:
     person_id = import_person(conn, data)
     log_action("import", "person", data["person_slug"], f"Personnage importé: {data['person_name']} ({data.get('birth_year', '')})")
 
-    # Auto-link with existing monuments (architect/engineer/sculptor/etc.)
+    # Auto-link with existing monuments, inventions, and creations
     try:
-        from .services.relation_service import auto_link_person_monuments
+        from .services.relation_service import (
+            auto_link_person_creations,
+            auto_link_person_inventions,
+            auto_link_person_monuments,
+        )
         auto_link_person_monuments(conn, person_id=person_id)
+        auto_link_person_inventions(conn, person_id=person_id)
+        auto_link_person_creations(conn, person_id=person_id)
     except Exception:
         pass
 
@@ -11382,3 +11475,750 @@ def person_discover_events(person_slug: str) -> Response:
         "suggestions": suggestions,
         "count": len(suggestions),
     })
+
+
+# ---------------------------------------------------------------------------
+# Inventions (patented or habit-changing breakthroughs)
+# ---------------------------------------------------------------------------
+
+@web.route("/inventions")
+def inventions_list() -> str:
+    from .db import get_db
+    from .services.invention_service import (
+        CATEGORY_EMOJIS,
+        CATEGORY_LABELS,
+        INVENTION_CATEGORIES,
+        PERIOD_OPTIONS,
+        get_invention_primary_photo,
+        get_inventions_list,
+    )
+
+    conn = get_db()
+    filters = {
+        "category": request.args.get("category", ""),
+        "period": request.args.get("period", ""),
+        "level": request.args.get("level", ""),
+        "search": request.args.get("search", ""),
+    }
+    view_mode = request.args.get("view", "small").strip().lower()
+    if view_mode not in {"large", "medium", "small", "compact"}:
+        view_mode = "small"
+    inventions = get_inventions_list(conn, filters)
+    for inv in inventions:
+        inv["primary_photo"] = get_invention_primary_photo(conn, inv["invention_slug"])
+    return render_template(
+        "web/inventions.html",
+        page_title="Inventions",
+        inventions=inventions,
+        filters=filters,
+        view_mode=view_mode,
+        categories=INVENTION_CATEGORIES,
+        category_labels=CATEGORY_LABELS,
+        category_emojis=CATEGORY_EMOJIS,
+        period_options=PERIOD_OPTIONS,
+    )
+
+
+@web.route("/inventions/<invention_slug>")
+def invention_detail(invention_slug: str) -> str:
+    from .db import get_db
+    from .services.invention_service import CATEGORY_EMOJIS, CATEGORY_LABELS, get_invention
+    from .services.relation_service import PERSON_INVENTION_RELATIONS, get_invention_persons
+
+    conn = get_db()
+    invention = get_invention(conn, invention_slug)
+    if invention is None:
+        flash("Invention introuvable.", "error")
+        return redirect(url_for("web.inventions_list"))
+    related_persons = get_invention_persons(conn, invention["invention_id"])
+    all_persons = [
+        dict(r) for r in conn.execute(
+            "SELECT person_id, person_name, birth_year, death_year FROM dim_person ORDER BY person_name ASC"
+        ).fetchall()
+    ]
+    return render_template(
+        "web/invention_detail.html",
+        page_title=invention["invention_name"],
+        invention=invention,
+        category_labels=CATEGORY_LABELS,
+        category_emojis=CATEGORY_EMOJIS,
+        related_persons=related_persons,
+        all_persons=all_persons,
+        person_invention_relations=PERSON_INVENTION_RELATIONS,
+    )
+
+
+def _auto_import_invention_photo(conn, invention_id: int, data: dict) -> str:
+    from .services.invention_service import save_invention_photo
+    from .services.photo_search import download_validated_image, invention_image
+
+    try:
+        if conn.execute("SELECT 1 FROM dim_invention_photo WHERE invention_id=? LIMIT 1", (invention_id,)).fetchone():
+            return "existing"
+        img = invention_image(
+            data["invention_name"],
+            inventor=data.get("inventor_text") or "",
+            year=data.get("invention_year"),
+        )
+        if not img:
+            return "unmatched"
+        dl = download_validated_image(img)
+        if not dl:
+            return "failed"
+        content, ext = dl
+        saved = save_invention_photo(
+            conn, invention_id, data["invention_slug"], content, f"auto-photo{ext}",
+            source_url=img.get("source_page", ""),
+            attribution=img.get("title", "Wikipedia/Wikimedia"),
+            caption=data["invention_name"], set_primary=True, image_url=img.get("url", ""),
+        )
+        return "imported" if saved.get("success") else "failed"
+    except Exception:
+        conn.rollback()
+        current_app.logger.exception("Photo import failed for invention %s", invention_id)
+        return "failed"
+
+
+@web.route("/inventions/import", methods=["POST"])
+@editor_required
+def invention_import() -> Response:
+    from .db import get_db
+    from .services.invention_service import import_invention, parse_invention_text
+    from .services.relation_service import auto_link_person_inventions
+
+    text = request.form.get("invention_text", "").strip()
+    if not text:
+        return jsonify({"success": False, "error": "Texte vide."})
+    try:
+        data = parse_invention_text(text)
+        data["source_text"] = text
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)})
+
+    conn = get_db()
+    try:
+        invention_id = import_invention(conn, data)
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": f"Erreur BD : {exc}"})
+
+    log_action("import", "invention", data["invention_slug"], f"Invention importée: {data['invention_name']}")
+    photo_status = _auto_import_invention_photo(conn, invention_id, data)
+    try:
+        auto_link_person_inventions(conn, invention_id=invention_id)
+    except Exception:
+        pass
+    return jsonify({
+        "success": True,
+        "invention_name": data["invention_name"],
+        "invention_slug": data["invention_slug"],
+        "invention_id": invention_id,
+        "photo_status": photo_status,
+        "redirect": url_for("web.invention_detail", invention_slug=data["invention_slug"]),
+    })
+
+
+@web.route("/inventions/<invention_slug>/delete", methods=["POST"])
+@editor_required
+def invention_delete(invention_slug: str) -> Response:
+    from .db import get_db
+    from .services.invention_service import delete_invention, get_invention
+
+    conn = get_db()
+    inv = get_invention(conn, invention_slug)
+    if inv is None:
+        flash("Invention introuvable.", "error")
+        return redirect(url_for("web.inventions_list"))
+    delete_invention(conn, inv["invention_id"])
+    log_action("delete", "invention", invention_slug, f"Invention '{inv['invention_name']}' supprimée")
+    flash(f"Invention « {inv['invention_name']} » supprimée.", "success")
+    return redirect(url_for("web.inventions_list"))
+
+
+@web.route("/inventions/<invention_slug>/patents/add", methods=["POST"])
+@editor_required
+def invention_patent_add(invention_slug: str) -> Response:
+    from .db import get_db
+    from .services.invention_service import add_invention_patent, get_invention
+
+    conn = get_db()
+    inv = get_invention(conn, invention_slug)
+    if inv is None:
+        return jsonify({"success": False, "error": "Invention introuvable."}), 404
+    try:
+        pid = add_invention_patent(
+            conn, inv["invention_id"],
+            request.form.get("patent_number", ""),
+            patent_office=request.form.get("patent_office", ""),
+            patent_date=request.form.get("patent_date", ""),
+            patent_title=request.form.get("patent_title", ""),
+            patent_url=request.form.get("patent_url", ""),
+            notes=request.form.get("notes", ""),
+        )
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    return jsonify({"success": True, "patent_id": pid})
+
+
+@web.route("/inventions/<invention_slug>/patents/<int:patent_id>/delete", methods=["POST"])
+@editor_required
+def invention_patent_delete(invention_slug: str, patent_id: int) -> Response:
+    from .db import get_db
+    from .services.invention_service import delete_invention_patent
+
+    conn = get_db()
+    return jsonify({"success": True, "deleted": delete_invention_patent(conn, patent_id)})
+
+
+@web.route("/inventions/<invention_slug>/photos/upload", methods=["POST"])
+@editor_required
+def invention_photo_upload(invention_slug: str) -> Response:
+    from .db import get_db
+    from .services.invention_service import get_invention, save_invention_photo
+
+    conn = get_db()
+    inv = get_invention(conn, invention_slug)
+    if inv is None:
+        return jsonify({"success": False, "error": "Invention introuvable."})
+    file = request.files.get("photo")
+    if not file or not file.filename:
+        return jsonify({"success": False, "error": "Aucun fichier sélectionné."})
+    result = save_invention_photo(
+        conn, inv["invention_id"], invention_slug, file.read(), file.filename,
+        source_url=request.form.get("source_url", ""),
+        attribution=request.form.get("attribution", ""),
+        caption=request.form.get("caption", ""),
+        set_primary=request.form.get("set_primary") == "on",
+    )
+    return jsonify(result)
+
+
+@web.route("/inventions/<invention_slug>/photos/<int:photo_id>/delete", methods=["POST"])
+@editor_required
+def invention_photo_delete(invention_slug: str, photo_id: int) -> Response:
+    from .db import get_db
+    from .services.invention_service import delete_invention_photo
+
+    conn = get_db()
+    delete_invention_photo(conn, photo_id, invention_slug)
+    return jsonify({"success": True})
+
+
+@web.route("/inventions/<invention_slug>/photos/<int:photo_id>/primary", methods=["POST"])
+@editor_required
+def invention_photo_primary(invention_slug: str, photo_id: int) -> Response:
+    from .db import get_db
+    from .services.invention_service import get_invention, set_invention_photo_primary
+
+    conn = get_db()
+    inv = get_invention(conn, invention_slug)
+    if inv is None:
+        return jsonify({"success": False, "error": "Invention introuvable."})
+    set_invention_photo_primary(conn, photo_id, inv["invention_id"])
+    return jsonify({"success": True})
+
+
+@web.route("/inventions/<invention_slug>/photos/search")
+def invention_photo_search(invention_slug: str) -> Response:
+    from .db import get_db
+    from .services.invention_service import get_invention
+    from .services.photo_search import search_entity_gallery
+
+    conn = get_db()
+    inv = get_invention(conn, invention_slug)
+    if inv is None:
+        return jsonify({"error": "Invention introuvable.", "images": []})
+    images = search_entity_gallery(
+        inv["invention_name"],
+        context=(inv.get("inventor_text") or "").split(",")[0].strip(),
+        allow_portrait=True,
+        lang=request.args.get("lang", "auto"),
+        limit=40,
+    )
+    return jsonify({"images": images})
+
+
+@web.route("/inventions/<invention_slug>/photos/manual-search")
+def invention_photo_manual_search(invention_slug: str) -> Response:
+    from .services.photo_search import search_entity_gallery
+
+    query = request.args.get("q", "").strip()
+    if not query:
+        return jsonify({"images": []})
+    return jsonify({"images": search_entity_gallery("", query=query, allow_portrait=True, lang=request.args.get("lang", "auto"), limit=40)})
+
+
+@web.route("/inventions/<invention_slug>/photos/import-web", methods=["POST"])
+@editor_required
+def invention_photo_import_web(invention_slug: str) -> Response:
+    from .db import get_db
+    from .services.city_photos import download_web_image
+    from .services.invention_service import get_invention, save_invention_photo
+
+    conn = get_db()
+    inv = get_invention(conn, invention_slug)
+    if inv is None:
+        return jsonify({"success": False, "error": "Invention introuvable."})
+    payload = request.get_json(silent=True) or {}
+    items = payload.get("images", [])
+    imported = 0
+    for item in items[:15]:
+        dl = download_web_image(item.get("url", ""))
+        if not dl:
+            continue
+        file_bytes, ext = dl
+        res = save_invention_photo(
+            conn, inv["invention_id"], invention_slug, file_bytes, f"web-photo{ext}",
+            source_url=item.get("source_page", ""),
+            attribution=item.get("title", "Wikipedia/Wikimedia"),
+            caption=item.get("caption") or inv["invention_name"],
+            image_url=item.get("url", ""),
+        )
+        if res.get("success"):
+            imported += 1
+    return jsonify({"success": True, "imported": imported})
+
+
+@web.route("/ai-lab/suggest-invention", methods=["POST"])
+@editor_required
+def ai_lab_suggest_invention() -> Response:
+    from .db import get_db
+    from .services.ai_service import generate_suggestion, load_settings
+
+    settings = load_settings()
+    api_key = settings.get("api_key", "")
+    if not api_key:
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
+    model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
+    category = request.form.get("category", "").strip()
+    period = request.form.get("period", "").strip()
+    conn = get_db()
+    existing = [r["invention_name"] for r in conn.execute("SELECT invention_name FROM dim_invention ORDER BY invention_name").fetchall()]
+    constraints = []
+    if category:
+        constraints.append(f"Catégorie : {category}")
+    if period:
+        constraints.append(f"Période : {period}")
+    c_txt = ("\nCritères : " + ", ".join(constraints)) if constraints else ""
+    ex_txt = (f"\nInventions déjà dans ma base (NE PAS proposer) : {', '.join(existing[:80])}") if existing else ""
+    prompt = (
+        f"Suggère UNE invention réelle et notable ayant un brevet officiel ou ayant transformé durablement les habitudes humaines.{c_txt}{ex_txt}\n"
+        f"Réponds UNIQUEMENT avec le nom précis de l'invention en français, sans commentaire."
+    )
+    result = generate_suggestion(api_key, model, prompt, max_tokens=80, temperature=0.9)
+    if result.get("success"):
+        result["tokens_total"] = load_settings().get("tokens_used", 0)
+    return jsonify(result)
+
+
+@web.route("/ai-lab/refine/invention/<invention_slug>")
+@editor_required
+def ai_lab_refine_invention_data(invention_slug: str) -> Response:
+    from .db import get_db
+    from .services.invention_service import get_invention
+
+    conn = get_db()
+    inv = get_invention(conn, invention_slug)
+    if inv is None:
+        return jsonify({"success": False, "error": "Invention introuvable."}), 404
+    source_text = inv.get("source_text") or (
+        f'INVENTION_NAME = "{inv["invention_name"]}"\n'
+        f'INVENTION_YEAR = {inv.get("invention_year") or ""}\n'
+        f'PERIOD_LABEL = "{inv.get("period_label") or ""}"\n'
+        f'INVENTOR = "{inv.get("inventor_text") or ""}"\n'
+        f'INVENTION_CATEGORY = "{inv.get("invention_category") or "autre"}"\n'
+        f'INVENTION_LEVEL = {inv.get("invention_level") or 2}\n\n'
+        f'=== RÉSUMÉ ===\n{inv.get("summary") or ""}\n'
+    )
+    return jsonify({"success": True, "invention": inv, "source_text": source_text})
+
+
+@web.route("/ai-lab/refine/invention/synthesize", methods=["POST"])
+@editor_required
+def ai_lab_refine_invention_synthesize() -> Response:
+    from .services.ai_service import generate_city, load_prompt, load_settings
+
+    settings = load_settings()
+    api_key = settings.get("api_key", "")
+    if not api_key:
+        return jsonify({"success": False, "error": "Aucune clé API configurée."})
+    model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
+    orig = request.form.get("source_text", "").strip()
+    new_text = request.form.get("new_text", "").strip()
+    prompt_text = load_prompt("invention_synthesize.txt").replace("{NEW_TEXT}", new_text)
+    result = generate_city(api_key, model, orig, prompt_text, max_tokens=4000, temperature=0.2, lab_step=True)
+    if result.get("success"):
+        result["tokens_total"] = load_settings().get("tokens_used", 0)
+    return jsonify(result)
+
+
+@web.route("/relations/auto-link-inventions-creations", methods=["POST"])
+@editor_required
+def relation_auto_link_inventions_creations() -> Response:
+    from .db import get_db
+    from .services.relation_service import auto_link_person_creations, auto_link_person_inventions
+
+    conn = get_db()
+    inv_stats = auto_link_person_inventions(conn)
+    cr_stats = auto_link_person_creations(conn)
+    total = inv_stats["created"] + cr_stats["created"]
+    return jsonify({"success": True, "created": total, "inventions": inv_stats, "creations": cr_stats})
+
+
+# ---------------------------------------------------------------------------
+# Créations (music, albums, books, paintings, sculpture, film, art, etc.)
+# ---------------------------------------------------------------------------
+
+@web.route("/creations")
+def creations_list() -> str:
+    from .db import get_db
+    from .services.creation_service import (
+        CATEGORY_EMOJIS,
+        CATEGORY_LABELS,
+        CREATION_CATEGORIES,
+        CREATION_SUBCATEGORIES,
+        SUBCATEGORY_LABELS,
+        get_creation_primary_photo,
+        get_creations_list,
+    )
+    from .services.invention_service import PERIOD_OPTIONS
+
+    conn = get_db()
+    filters = {
+        "category": request.args.get("category", ""),
+        "subcategory": request.args.get("subcategory", ""),
+        "period": request.args.get("period", ""),
+        "level": request.args.get("level", ""),
+        "search": request.args.get("search", ""),
+    }
+    view_mode = request.args.get("view", "small").strip().lower()
+    if view_mode not in {"large", "medium", "small", "compact"}:
+        view_mode = "small"
+    creations = get_creations_list(conn, filters)
+    for cr in creations:
+        cr["primary_photo"] = get_creation_primary_photo(conn, cr["creation_slug"])
+    return render_template(
+        "web/creations.html",
+        page_title="Créations",
+        creations=creations,
+        filters=filters,
+        view_mode=view_mode,
+        categories=CREATION_CATEGORIES,
+        category_labels=CATEGORY_LABELS,
+        category_emojis=CATEGORY_EMOJIS,
+        subcategories_map=CREATION_SUBCATEGORIES,
+        subcategory_labels=SUBCATEGORY_LABELS,
+        period_options=PERIOD_OPTIONS,
+    )
+
+
+@web.route("/creations/<creation_slug>")
+def creation_detail(creation_slug: str) -> str:
+    from .db import get_db
+    from .services.creation_service import (
+        CATEGORY_EMOJIS,
+        CATEGORY_LABELS,
+        SUBCATEGORY_LABELS,
+        get_creation,
+    )
+    from .services.relation_service import PERSON_CREATION_RELATIONS, get_creation_persons
+
+    conn = get_db()
+    creation = get_creation(conn, creation_slug)
+    if creation is None:
+        flash("Création introuvable.", "error")
+        return redirect(url_for("web.creations_list"))
+    related_persons = get_creation_persons(conn, creation["creation_id"])
+    all_persons = [
+        dict(r) for r in conn.execute(
+            "SELECT person_id, person_name, birth_year, death_year FROM dim_person ORDER BY person_name ASC"
+        ).fetchall()
+    ]
+    return render_template(
+        "web/creation_detail.html",
+        page_title=creation["creation_name"],
+        creation=creation,
+        category_labels=CATEGORY_LABELS,
+        category_emojis=CATEGORY_EMOJIS,
+        subcategory_labels=SUBCATEGORY_LABELS,
+        related_persons=related_persons,
+        all_persons=all_persons,
+        person_creation_relations=PERSON_CREATION_RELATIONS,
+    )
+
+
+def _auto_import_creation_photo(conn, creation_id: int, data: dict) -> str:
+    from .services.creation_service import save_creation_photo
+    from .services.photo_search import creation_image, download_validated_image
+
+    try:
+        if conn.execute("SELECT 1 FROM dim_creation_photo WHERE creation_id=? LIMIT 1", (creation_id,)).fetchone():
+            return "existing"
+        img = creation_image(
+            data["creation_name"],
+            creator=data.get("creator_text") or "",
+            category=data.get("creation_category") or "",
+            year=data.get("creation_year"),
+        )
+        if not img:
+            return "unmatched"
+        dl = download_validated_image(img)
+        if not dl:
+            return "failed"
+        content, ext = dl
+        saved = save_creation_photo(
+            conn, creation_id, data["creation_slug"], content, f"auto-photo{ext}",
+            source_url=img.get("source_page", ""),
+            attribution=img.get("title", "Wikipedia/Wikimedia"),
+            caption=data["creation_name"], set_primary=True, image_url=img.get("url", ""),
+        )
+        return "imported" if saved.get("success") else "failed"
+    except Exception:
+        conn.rollback()
+        current_app.logger.exception("Photo import failed for creation %s", creation_id)
+        return "failed"
+
+
+@web.route("/creations/import", methods=["POST"])
+@editor_required
+def creation_import() -> Response:
+    from .db import get_db
+    from .services.creation_service import import_creation, parse_creation_text
+    from .services.relation_service import auto_link_person_creations
+
+    text = request.form.get("creation_text", "").strip()
+    if not text:
+        return jsonify({"success": False, "error": "Texte vide."})
+    try:
+        data = parse_creation_text(text)
+        data["source_text"] = text
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)})
+
+    conn = get_db()
+    try:
+        creation_id = import_creation(conn, data)
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": f"Erreur BD : {exc}"})
+
+    log_action("import", "creation", data["creation_slug"], f"Création importée: {data['creation_name']}")
+    photo_status = _auto_import_creation_photo(conn, creation_id, data)
+    try:
+        auto_link_person_creations(conn, creation_id=creation_id)
+    except Exception:
+        pass
+    return jsonify({
+        "success": True,
+        "creation_name": data["creation_name"],
+        "creation_slug": data["creation_slug"],
+        "creation_id": creation_id,
+        "photo_status": photo_status,
+        "redirect": url_for("web.creation_detail", creation_slug=data["creation_slug"]),
+    })
+
+
+@web.route("/creations/<creation_slug>/delete", methods=["POST"])
+@editor_required
+def creation_delete(creation_slug: str) -> Response:
+    from .db import get_db
+    from .services.creation_service import delete_creation, get_creation
+
+    conn = get_db()
+    cr = get_creation(conn, creation_slug)
+    if cr is None:
+        flash("Création introuvable.", "error")
+        return redirect(url_for("web.creations_list"))
+    delete_creation(conn, cr["creation_id"])
+    log_action("delete", "creation", creation_slug, f"Création '{cr['creation_name']}' supprimée")
+    flash(f"Création « {cr['creation_name']} » supprimée.", "success")
+    return redirect(url_for("web.creations_list"))
+
+
+@web.route("/creations/<creation_slug>/photos/upload", methods=["POST"])
+@editor_required
+def creation_photo_upload(creation_slug: str) -> Response:
+    from .db import get_db
+    from .services.creation_service import get_creation, save_creation_photo
+
+    conn = get_db()
+    cr = get_creation(conn, creation_slug)
+    if cr is None:
+        return jsonify({"success": False, "error": "Création introuvable."})
+    file = request.files.get("photo")
+    if not file or not file.filename:
+        return jsonify({"success": False, "error": "Aucun fichier sélectionné."})
+    result = save_creation_photo(
+        conn, cr["creation_id"], creation_slug, file.read(), file.filename,
+        source_url=request.form.get("source_url", ""),
+        attribution=request.form.get("attribution", ""),
+        caption=request.form.get("caption", ""),
+        set_primary=request.form.get("set_primary") == "on",
+    )
+    return jsonify(result)
+
+
+@web.route("/creations/<creation_slug>/photos/<int:photo_id>/delete", methods=["POST"])
+@editor_required
+def creation_photo_delete(creation_slug: str, photo_id: int) -> Response:
+    from .db import get_db
+    from .services.creation_service import delete_creation_photo
+
+    conn = get_db()
+    delete_creation_photo(conn, photo_id, creation_slug)
+    return jsonify({"success": True})
+
+
+@web.route("/creations/<creation_slug>/photos/<int:photo_id>/primary", methods=["POST"])
+@editor_required
+def creation_photo_primary(creation_slug: str, photo_id: int) -> Response:
+    from .db import get_db
+    from .services.creation_service import get_creation, set_creation_photo_primary
+
+    conn = get_db()
+    cr = get_creation(conn, creation_slug)
+    if cr is None:
+        return jsonify({"success": False, "error": "Création introuvable."})
+    set_creation_photo_primary(conn, photo_id, cr["creation_id"])
+    return jsonify({"success": True})
+
+
+@web.route("/creations/<creation_slug>/photos/search")
+def creation_photo_search(creation_slug: str) -> Response:
+    from .db import get_db
+    from .services.creation_service import get_creation
+    from .services.photo_search import search_entity_gallery
+
+    conn = get_db()
+    cr = get_creation(conn, creation_slug)
+    if cr is None:
+        return jsonify({"error": "Création introuvable.", "images": []})
+    images = search_entity_gallery(
+        cr["creation_name"],
+        context=(cr.get("creator_text") or "").split(",")[0].strip(),
+        allow_portrait=True,
+        lang=request.args.get("lang", "auto"),
+        limit=40,
+    )
+    return jsonify({"images": images})
+
+
+@web.route("/creations/<creation_slug>/photos/manual-search")
+def creation_photo_manual_search(creation_slug: str) -> Response:
+    from .services.photo_search import search_entity_gallery
+
+    query = request.args.get("q", "").strip()
+    if not query:
+        return jsonify({"images": []})
+    return jsonify({"images": search_entity_gallery("", query=query, allow_portrait=True, lang=request.args.get("lang", "auto"), limit=40)})
+
+
+@web.route("/creations/<creation_slug>/photos/import-web", methods=["POST"])
+@editor_required
+def creation_photo_import_web(creation_slug: str) -> Response:
+    from .db import get_db
+    from .services.city_photos import download_web_image
+    from .services.creation_service import get_creation, save_creation_photo
+
+    conn = get_db()
+    cr = get_creation(conn, creation_slug)
+    if cr is None:
+        return jsonify({"success": False, "error": "Création introuvable."})
+    payload = request.get_json(silent=True) or {}
+    items = payload.get("images", [])
+    imported = 0
+    for item in items[:15]:
+        dl = download_web_image(item.get("url", ""))
+        if not dl:
+            continue
+        file_bytes, ext = dl
+        res = save_creation_photo(
+            conn, cr["creation_id"], creation_slug, file_bytes, f"web-photo{ext}",
+            source_url=item.get("source_page", ""),
+            attribution=item.get("title", "Wikipedia/Wikimedia"),
+            caption=item.get("caption") or cr["creation_name"],
+            image_url=item.get("url", ""),
+        )
+        if res.get("success"):
+            imported += 1
+    return jsonify({"success": True, "imported": imported})
+
+
+@web.route("/ai-lab/suggest-creation", methods=["POST"])
+@editor_required
+def ai_lab_suggest_creation() -> Response:
+    from .db import get_db
+    from .services.ai_service import generate_suggestion, load_settings
+
+    settings = load_settings()
+    api_key = settings.get("api_key", "")
+    if not api_key:
+        return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
+    model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
+    category = request.form.get("category", "").strip()
+    subcategory = request.form.get("subcategory", "").strip()
+    period = request.form.get("period", "").strip()
+    creator = request.form.get("creator", "").strip()
+    conn = get_db()
+    existing = [r["creation_name"] for r in conn.execute("SELECT creation_name FROM dim_creation ORDER BY creation_name").fetchall()]
+    constraints = []
+    if category:
+        constraints.append(f"Catégorie : {category}")
+    if subcategory:
+        constraints.append(f"Sous-catégorie : {subcategory}")
+    if period:
+        constraints.append(f"Période : {period}")
+    if creator:
+        constraints.append(f"Créateur / Artiste : {creator}")
+    c_txt = ("\nCritères : " + ", ".join(constraints)) if constraints else ""
+    ex_txt = (f"\nCréations déjà dans ma base (NE PAS proposer) : {', '.join(existing[:80])}") if existing else ""
+    prompt = (
+        f"Suggère UNE création artistique ou culturelle réelle et notable (œuvre musicale, opéra, messe, album, livre, peinture, sculpture, film, etc.).{c_txt}{ex_txt}\n"
+        f"Réponds UNIQUEMENT avec le titre précis de l'œuvre (et le nom de l'artiste/compositeur entre parenthèses si utile), sans commentaire."
+    )
+    result = generate_suggestion(api_key, model, prompt, max_tokens=80, temperature=0.9)
+    if result.get("success"):
+        result["tokens_total"] = load_settings().get("tokens_used", 0)
+    return jsonify(result)
+
+
+@web.route("/ai-lab/refine/creation/<creation_slug>")
+@editor_required
+def ai_lab_refine_creation_data(creation_slug: str) -> Response:
+    from .db import get_db
+    from .services.creation_service import get_creation
+
+    conn = get_db()
+    cr = get_creation(conn, creation_slug)
+    if cr is None:
+        return jsonify({"success": False, "error": "Création introuvable."}), 404
+    source_text = cr.get("source_text") or (
+        f'CREATION_NAME = "{cr["creation_name"]}"\n'
+        f'CREATION_YEAR = {cr.get("creation_year") or ""}\n'
+        f'PERIOD_LABEL = "{cr.get("period_label") or ""}"\n'
+        f'CREATOR = "{cr.get("creator_text") or ""}"\n'
+        f'CREATION_CATEGORY = "{cr.get("creation_category") or "autre"}"\n'
+        f'CREATION_SUBCATEGORY = "{cr.get("creation_subcategory") or "autre"}"\n'
+        f'CREATION_LEVEL = {cr.get("creation_level") or 2}\n\n'
+        f'=== RÉSUMÉ ===\n{cr.get("summary") or ""}\n'
+    )
+    return jsonify({"success": True, "creation": cr, "source_text": source_text})
+
+
+@web.route("/ai-lab/refine/creation/synthesize", methods=["POST"])
+@editor_required
+def ai_lab_refine_creation_synthesize() -> Response:
+    from .services.ai_service import generate_city, load_prompt, load_settings
+
+    settings = load_settings()
+    api_key = settings.get("api_key", "")
+    if not api_key:
+        return jsonify({"success": False, "error": "Aucune clé API configurée."})
+    model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
+    orig = request.form.get("source_text", "").strip()
+    new_text = request.form.get("new_text", "").strip()
+    prompt_text = load_prompt("creation_synthesize.txt").replace("{NEW_TEXT}", new_text)
+    result = generate_city(api_key, model, orig, prompt_text, max_tokens=4000, temperature=0.2, lab_step=True)
+    if result.get("success"):
+        result["tokens_total"] = load_settings().get("tokens_used", 0)
+    return jsonify(result)
