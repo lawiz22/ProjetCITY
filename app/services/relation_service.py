@@ -448,10 +448,11 @@ def linkify_monument_mentions(text: str, monuments: list[dict[str, Any]], url_bu
             continue
         url = url_builder(slug)
         variants = [_strip_parens(name)]
-        # Also include parenthetical alternate name if present (e.g. "Pulitzer Building")
+        # Also include parenthetical alternate name ONLY if it contains a distinctive proper name
+        # (never generic descriptors like "(bande originale)", "(soundtrack)", "(album)", "(film)")
         for paren in re.findall(r"\(([^)]+)\)", name):
             paren = paren.strip()
-            if len(paren) >= 6:
+            if len(paren) >= 6 and (_semantic_tokens(paren, include_parens=False) - _GENERIC_BUILDING_TOKENS):
                 variants.append(paren)
         # Also include shortened variant dropping a middle word like "Assurance" ("Equitable Life Building")
         words = _strip_parens(name).split()
@@ -589,6 +590,8 @@ _GENERIC_BUILDING_TOKENS = {
     "bemol", "diese", "flat", "sharp", "piano", "violon", "violin", "violoncelle", "cello",
     "orchestre", "orchestra", "choeur", "choir", "pour", "for", "roman", "livre", "book",
     "film", "album", "tome", "volume", "partie", "part", "acte", "act",
+    "bande", "originale", "original", "soundtrack", "score", "musique", "music",
+    "chanson", "song", "version", "edition", "peinture", "tableau", "sculpture",
 }
 
 
@@ -2090,6 +2093,7 @@ def parse_person_achievements(
         # Search the item's own classified table FIRST, then the other 3 tables
         order = [item_target] + [k for k in ("creation", "invention", "monument", "event") if k != item_target]
         head_part = re.split(r"\s*:\s*", item_text, maxsplit=1)[0]
+        tail_part = item_text[len(head_part):]
         item_years = {int(y) for y in re.findall(r"\b(1\d{3}|20\d{2})\b", head_part)}
 
         linked_html = None
@@ -2099,19 +2103,20 @@ def parse_person_achievements(
             if not cat_rows:
                 continue
             url_fn = url_builders[kind]
-            exact = linkify_monument_mentions(item_text, cat_rows, url_fn)
+            # Only match against the achievement's own title (before ':'), never incidental mentions in the description
+            exact = linkify_monument_mentions(head_part, cat_rows, url_fn)
             if "<a href=" in str(exact):
-                linked_html = exact
+                linked_html = Markup("{head}{tail}").format(head=exact, tail=tail_part)
                 matched_kind = kind
                 break
             matched = _match_monument_by_tokens(head_part, cat_rows, item_years=item_years)
             if matched and matched.get("monument_slug"):
-                prefix_match = _ACH_ACTION_PREFIX_RE.match(item_text)
+                prefix_match = _ACH_ACTION_PREFIX_RE.match(head_part)
                 prefix = prefix_match.group(0) if prefix_match else ""
-                body = item_text[len(prefix):]
+                body = head_part[len(prefix):]
                 title_match = re.match(r"^([^,:]+?)(?=\s*(?:,|\(\s*\d{4}|:|$))", body)
                 link_label = title_match.group(1).strip() if title_match else body.strip()
-                rest = body[len(link_label):]
+                rest = body[len(link_label):] + tail_part
                 href = url_fn(matched["monument_slug"])
                 linked_html = Markup(
                     '{prefix}<a href="{href}" target="_blank" rel="noopener" style="text-decoration:underline;font-weight:600;">{label} ↗</a>{rest}'

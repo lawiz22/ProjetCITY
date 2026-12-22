@@ -812,6 +812,35 @@ Huitième album studio de Pink Floyd.
         assert items[2]["in_db"] is False and items[2]["item_target"] == "invention"
         assert items[3]["in_db"] is False and items[3]["item_target"] == "monument"
 
+    def test_generic_parenthetical_and_description_mentions_do_not_false_match(self):
+        from app.services.relation_service import parse_person_achievements
+
+        morricone_text = (
+            "- Pour une poignée de dollars, Rome (1964) : bande originale du western spaghetti de Sergio Leone.\n"
+            "- Le Bon, la Brute et le Truand, Rome (1966) : partition emblématique.\n"
+            "- Mission, Londres (1986) : bande originale fusionnant musique liturgique.\n"
+            "- Les Huit Salopards, Los Angeles (2015) : bande originale du western de Quentin Tarantino."
+        )
+        items = parse_person_achievements(
+            morricone_text,
+            default_target="creation",
+            monuments=[],
+            creations=[{"creation_name": "Le Bon, la Brute et le Truand (bande originale)", "creation_slug": "le-bon-la-brute-et-le-truand", "creation_year": 1966}],
+            inventions=[],
+            events=[],
+            url_builders={
+                "monument": lambda s: f"/monuments/{s}",
+                "creation": lambda s: f"/creations/{s}",
+                "invention": lambda s: f"/inventions/{s}",
+                "event": lambda s: f"/events/{s}",
+            },
+        )
+        assert len(items) == 4
+        assert items[0]["in_db"] is False  # Pour une poignée de dollars
+        assert items[1]["in_db"] is True   # Le Bon, la Brute et le Truand
+        assert items[2]["in_db"] is False  # Mission
+        assert items[3]["in_db"] is False  # Les Huit Salopards
+
     def test_monument_import_preserves_photo_and_skips_generic(self, client, db_conn, monkeypatch, tmp_path):
         from io import BytesIO
         from unittest.mock import Mock
