@@ -781,6 +781,37 @@ Huitième album studio de Pink Floyd.
         assert items[4]["in_db"] is True   # Symphonie n° 9
         assert items[5]["in_db"] is False  # Missa Solemnis
 
+    def test_polymath_achievements_match_across_all_tables_and_classify_per_item(self):
+        from app.services.relation_service import parse_person_achievements
+
+        vinci_text = (
+            "- La Joconde (Portrait de Mona Lisa), Florence (1503-1519) : tableau à l'huile sur panneau conservé au musée du Louvre.\n"
+            "- La Cène, Milan (1495-1498) : fresque monumentale peinte sur le mur du réfectoire.\n"
+            "- Vis aérienne, Milan (1487) : prototype de machine volante préfigurant l'hélicoptère.\n"
+            "- Château de Chambord, Chambord (1519) : château royal à escalier à double révolution."
+        )
+        items = parse_person_achievements(
+            vinci_text,
+            default_target="monument",
+            monuments=[],
+            creations=[{"creation_name": "La Joconde", "creation_slug": "la-joconde", "creation_year": 1503}],
+            inventions=[],
+            events=[],
+            url_builders={
+                "monument": lambda s: f"/monuments/{s}",
+                "creation": lambda s: f"/creations/{s}",
+                "invention": lambda s: f"/inventions/{s}",
+                "event": lambda s: f"/events/{s}",
+            },
+        )
+        assert len(items) == 4
+        assert items[0]["in_db"] is True
+        assert items[0]["item_target"] == "creation"
+        assert 'href="/creations/la-joconde"' in str(items[0]["html"])
+        assert items[1]["in_db"] is False and items[1]["item_target"] == "creation"
+        assert items[2]["in_db"] is False and items[2]["item_target"] == "invention"
+        assert items[3]["in_db"] is False and items[3]["item_target"] == "monument"
+
     def test_monument_import_preserves_photo_and_skips_generic(self, client, db_conn, monkeypatch, tmp_path):
         from io import BytesIO
         from unittest.mock import Mock

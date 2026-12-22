@@ -105,16 +105,17 @@
                 {% for item in achievement_items %}
                 <li style="line-height:1.5;">
                     <span>{{ item.html }}</span>
-                    {% set q_val = item.ai_query if is_event_target else item.ai_monument_query %}
+                    {% set q_val = item.ai_query %}
+                    {% set itarget = item.item_target or achievement_target %}
                     {% if not item.in_db and q_val and current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
-                    {% if achievement_target == 'event' %}
-                    <a href="{{ url_for('web.ai_lab', tab='evenement', event=q_val) }}" target="_blank" rel="noopener" title="Générer la fiche événement dans AI Lab" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.4rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(37,99,235,.35);background:rgba(37,99,235,.08);color:#1d4ed8;text-decoration:none;white-space:nowrap;vertical-align:baseline;">✨ Générer IA</a>
-                    {% elif achievement_target == 'invention' %}
-                    <a href="{{ url_for('web.ai_lab', tab='invention', invention=q_val) }}" target="_blank" rel="noopener" title="Générer la fiche invention dans AI Lab" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.4rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(37,99,235,.35);background:rgba(37,99,235,.08);color:#1d4ed8;text-decoration:none;white-space:nowrap;vertical-align:baseline;">✨ Générer IA</a>
-                    {% elif achievement_target == 'creation' %}
-                    <a href="{{ url_for('web.ai_lab', tab='creation', creation=q_val) }}" target="_blank" rel="noopener" title="Générer la fiche création dans AI Lab" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.4rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(37,99,235,.35);background:rgba(37,99,235,.08);color:#1d4ed8;text-decoration:none;white-space:nowrap;vertical-align:baseline;">✨ Générer IA</a>
+                    {% if itarget == 'event' %}
+                    <a href="{{ url_for('web.ai_lab', tab='evenement', event=q_val) }}" target="_blank" rel="noopener" title="Générer la fiche événement dans AI Lab" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.4rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(230,126,34,.4);background:rgba(230,126,34,.1);color:#c2410c;text-decoration:none;white-space:nowrap;vertical-align:baseline;">📅 Générer IA</a>
+                    {% elif itarget == 'invention' %}
+                    <a href="{{ url_for('web.ai_lab', tab='invention', invention=q_val) }}" target="_blank" rel="noopener" title="Générer la fiche invention dans AI Lab" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.4rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(217,119,6,.4);background:rgba(217,119,6,.1);color:#b45309;text-decoration:none;white-space:nowrap;vertical-align:baseline;">💡 Générer IA</a>
+                    {% elif itarget == 'creation' %}
+                    <a href="{{ url_for('web.ai_lab', tab='creation', creation=q_val) }}" target="_blank" rel="noopener" title="Générer la fiche création dans AI Lab" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.4rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(147,51,234,.4);background:rgba(147,51,234,.08);color:#7e22ce;text-decoration:none;white-space:nowrap;vertical-align:baseline;">🎨 Générer IA</a>
                     {% else %}
-                    <a href="{{ url_for('web.ai_lab', tab='monument', monument=q_val) }}" target="_blank" rel="noopener" title="Générer la fiche monument dans AI Lab" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.4rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(37,99,235,.35);background:rgba(37,99,235,.08);color:#1d4ed8;text-decoration:none;white-space:nowrap;vertical-align:baseline;">✨ Générer IA</a>
+                    <a href="{{ url_for('web.ai_lab', tab='monument', monument=q_val) }}" target="_blank" rel="noopener" title="Générer la fiche monument dans AI Lab" style="display:inline-flex;align-items:center;gap:.2rem;margin-left:.4rem;padding:.12rem .5rem;font-size:.76rem;font-weight:600;border-radius:999px;border:1px solid rgba(37,99,235,.35);background:rgba(37,99,235,.08);color:#1d4ed8;text-decoration:none;white-space:nowrap;vertical-align:baseline;">🏛️ Générer IA</a>
                     {% endif %}
                     {% endif %}
                 </li>

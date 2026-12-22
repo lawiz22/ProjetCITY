@@ -7801,8 +7801,7 @@ def person_detail(person_slug: str) -> str:
         get_person_events,
         get_person_inventions,
         get_person_monuments,
-        parse_achievements_event_items,
-        parse_achievements_items,
+        parse_person_achievements,
         PERSON_CREATION_RELATIONS,
         PERSON_INVENTION_RELATIONS,
         PERSON_MONUMENT_RELATIONS,
@@ -7840,49 +7839,29 @@ def person_detail(person_slug: str) -> str:
     achievement_target = detect_person_achievement_target(
         person, related_monuments, related_inventions, related_creations
     )
-    if achievement_target == "monument":
-        achievement_items = parse_achievements_items(
-            person.get("achievements") or "",
-            related_monuments,
-            all_monuments,
-            lambda slug: url_for("web.monument_detail", monument_slug=slug),
-        )
-        discovered_monuments = get_entity_suggestions(
-            conn, "person", person["person_id"], "monument", related_monuments, all_monuments
-        )
-        discovered_events = []
-    elif achievement_target == "event":
-        achievement_items = parse_achievements_event_items(
-            person.get("achievements") or "",
-            related_events,
-            all_events,
-            lambda slug: url_for("web.event_detail", event_slug=slug),
-        )
-        discovered_monuments = []
-        discovered_events = get_entity_event_suggestions(
-            conn, "person", person["person_id"], related_events, all_events
-        )
-    else:
-        # For invention/creation profiles, split bullets and link against existing inventions or creations
-        target_list = all_inventions if achievement_target == "invention" else all_creations
-        pseudo = [
-            {
-                "monument_name": r["invention_name"] if achievement_target == "invention" else r["creation_name"],
-                "monument_slug": r["invention_slug"] if achievement_target == "invention" else r["creation_slug"],
-                "construction_year": r["invention_year"] if achievement_target == "invention" else r["creation_year"],
-            }
-            for r in target_list
-        ]
-        url_fn = (
-            (lambda slug: url_for("web.invention_detail", invention_slug=slug))
-            if achievement_target == "invention"
-            else (lambda slug: url_for("web.creation_detail", creation_slug=slug))
-        )
-        achievement_items = parse_achievements_items(
-            person.get("achievements") or "", pseudo, [], url_fn
-        )
-        discovered_monuments = []
-        discovered_events = []
+    # Unified per-bullet matching across ALL 4 tables (creations, inventions, monuments, events)
+    achievement_items = parse_person_achievements(
+        person.get("achievements") or "",
+        default_target=achievement_target,
+        monuments=related_monuments + all_monuments,
+        creations=related_creations + all_creations,
+        inventions=related_inventions + all_inventions,
+        events=related_events + all_events,
+        url_builders={
+            "monument": lambda slug: url_for("web.monument_detail", monument_slug=slug),
+            "creation": lambda slug: url_for("web.creation_detail", creation_slug=slug),
+            "invention": lambda slug: url_for("web.invention_detail", invention_slug=slug),
+            "event": lambda slug: url_for("web.event_detail", event_slug=slug),
+        },
+    )
+    discovered_monuments = (
+        get_entity_suggestions(conn, "person", person["person_id"], "monument", related_monuments, all_monuments)
+        if achievement_target == "monument" else []
+    )
+    discovered_events = (
+        get_entity_event_suggestions(conn, "person", person["person_id"], related_events, all_events)
+        if achievement_target == "event" else []
+    )
     return render_template(
         "web/person_detail.html",
         page_title=person["person_name"],

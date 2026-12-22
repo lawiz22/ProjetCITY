@@ -1977,3 +1977,164 @@ def detect_person_achievement_target(
     if any(kw in profile for kw in _ARCHITECT_PROFILE_KEYWORDS):
         return "monument"
     return "event"
+
+
+_ITEM_CREATION_KW = (
+    "tableau", "peinture", "peint", "peinte", "fresque", "portrait", "retable", "huile sur",
+    "aquarelle", "dessin", "gravure", "estampe", "sculpture", "statue", "marbre", "bronze",
+    "symphonie", "sonate", "concerto", "opera", "messe", "missa", "oratorio", "cantate",
+    "album", "chanson", "disque", "roman", "poeme", "recueil", "codex", "manuscrit",
+    "livre", "essai", "tragedie", "comedie", "film", "cinema", "long metrage", "tapisserie",
+    "vitrail", "composition", "chef d oeuvre", "musee du louvre", "national gallery",
+)
+_ITEM_INVENTION_KW = (
+    "brevet", "patent", "invention", "invente", "appareil", "machine", "moteur", "turbine",
+    "locomotive", "telegraphe", "telephone", "ampoule", "phonographe", "prototype",
+    "dynamo", "generateur", "batterie", "pile", "microscope", "telescope", "imprimerie",
+    "parachute", "helicoptere", "vis aerienne", "indicateur de pression", "condenseur",
+    "regulateur", "vaccin", "penicilline", "avion", "automobile",
+)
+_ITEM_MONUMENT_KW = (
+    "batiment", "edifice", "immeuble", "gratte ciel", "palais de justice", "courthouse",
+    "cathedrale", "basilique", "eglise", "chateau", "palais", "hotel de ville", "capitole",
+    "capitol", "theatre", "gare", "pont", "viaduc", "tour", "stade", "bourse", "residence",
+    "campus", "bibliotheque", "musee", "building", "house", "mansion", "hall", "bridge",
+)
+_ITEM_EVENT_KW = (
+    "bataille", "guerre", "siege", "traite", "accord", "mission diplomatique", "expedition",
+    "revolution", "crise", "incendie", "exposition universelle", "fondation de", "defense de",
+    "seigneurie", "reforme", "abolition", "election", "independance", "decouverte de",
+)
+
+
+def classify_achievement_item(item_text: str, default_target: str = "event") -> str:
+    """Classify a single achievement bullet as 'creation', 'invention', 'monument', or 'event'."""
+    norm = _norm(item_text)
+    scores = {
+        "creation": sum(1 for kw in _ITEM_CREATION_KW if kw in norm),
+        "invention": sum(1 for kw in _ITEM_INVENTION_KW if kw in norm),
+        "monument": sum(1 for kw in _ITEM_MONUMENT_KW if kw in norm),
+        "event": sum(1 for kw in _ITEM_EVENT_KW if kw in norm),
+    }
+    best_kind, best_score = max(scores.items(), key=lambda pair: pair[1])
+    if best_score > 0:
+        # Tie-breaker: prefer creation over monument when artwork mentions a museum ("conservé au musée du Louvre")
+        if scores["creation"] > 0 and best_kind == "monument" and scores["creation"] >= scores["monument"]:
+            return "creation"
+        return best_kind
+    return default_target
+
+
+def parse_person_achievements(
+    text: str,
+    *,
+    default_target: str,
+    monuments: list[dict[str, Any]],
+    creations: list[dict[str, Any]],
+    inventions: list[dict[str, Any]],
+    events: list[dict[str, Any]],
+    url_builders: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Split achievements into bullets, matching each item across ALL 4 entity tables and classifying missing ones per bullet."""
+    from markupsafe import Markup, escape
+
+    if not text or not text.strip():
+        return []
+
+    raw_items: list[str] = []
+    for block in text.splitlines():
+        block = block.strip()
+        if not block:
+            continue
+        chunks = re.split(r"(?:^|(?<=[.!?)]\s))[•\-–\*]\s+", block)
+        for chunk in chunks:
+            cleaned = re.sub(r"^(?:[•\-–\*]\s+|\d+\.\s+)", "", chunk).strip()
+            if cleaned:
+                raw_items.append(cleaned)
+
+    # Normalize all 4 catalogs into a uniform lookup shape for token/phrase matching
+    catalogs: dict[str, list[dict[str, Any]]] = {
+        "creation": [
+            {
+                "monument_name": c["creation_name"],
+                "monument_slug": c["creation_slug"],
+                "construction_year": c.get("creation_year"),
+            }
+            for c in (creations or [])
+        ],
+        "invention": [
+            {
+                "monument_name": i["invention_name"],
+                "monument_slug": i["invention_slug"],
+                "construction_year": i.get("invention_year"),
+            }
+            for i in (inventions or [])
+        ],
+        "monument": list(monuments or []),
+        "event": [
+            {
+                "monument_name": e["event_name"],
+                "monument_slug": e["event_slug"],
+                "construction_year": e.get("event_year"),
+            }
+            for e in (events or [])
+        ],
+    }
+
+    items: list[dict[str, Any]] = []
+    for item_text in raw_items:
+        item_target = classify_achievement_item(item_text, default_target)
+        # Search the item's own classified table FIRST, then the other 3 tables
+        order = [item_target] + [k for k in ("creation", "invention", "monument", "event") if k != item_target]
+        head_part = re.split(r"\s*:\s*", item_text, maxsplit=1)[0]
+        item_years = {int(y) for y in re.findall(r"\b(1\d{3}|20\d{2})\b", head_part)}
+
+        linked_html = None
+        matched_kind = None
+        for kind in order:
+            cat_rows = catalogs.get(kind) or []
+            if not cat_rows:
+                continue
+            url_fn = url_builders[kind]
+            exact = linkify_monument_mentions(item_text, cat_rows, url_fn)
+            if "<a href=" in str(exact):
+                linked_html = exact
+                matched_kind = kind
+                break
+            matched = _match_monument_by_tokens(head_part, cat_rows, item_years=item_years)
+            if matched and matched.get("monument_slug"):
+                prefix_match = _ACH_ACTION_PREFIX_RE.match(item_text)
+                prefix = prefix_match.group(0) if prefix_match else ""
+                body = item_text[len(prefix):]
+                title_match = re.match(r"^([^,:]+?)(?=\s*(?:,|\(\s*\d{4}|:|$))", body)
+                link_label = title_match.group(1).strip() if title_match else body.strip()
+                rest = body[len(link_label):]
+                href = url_fn(matched["monument_slug"])
+                linked_html = Markup(
+                    '{prefix}<a href="{href}" target="_blank" rel="noopener" style="text-decoration:underline;font-weight:600;">{label} ↗</a>{rest}'
+                ).format(prefix=prefix, href=href, label=link_label, rest=rest)
+                matched_kind = kind
+                break
+
+        if linked_html is not None:
+            items.append({
+                "text": item_text,
+                "html": linked_html,
+                "in_db": True,
+                "item_target": matched_kind or item_target,
+                "ai_query": "",
+            })
+        else:
+            ai_query = (
+                head_part.strip().rstrip(".,;–—- ")[:140]
+                if item_target == "event"
+                else _extract_achievement_monument_query(item_text)
+            )
+            items.append({
+                "text": item_text,
+                "html": escape(item_text),
+                "in_db": False,
+                "item_target": item_target,
+                "ai_query": ai_query,
+            })
+    return items
