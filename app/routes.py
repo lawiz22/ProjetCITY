@@ -10944,6 +10944,66 @@ def photo_gallery():
             "entity_date_label": f"Signalé : {entity_date}" if entity_date else "",
         })
 
+    # ── Invention photos ──
+    rows = conn.execute("""
+        SELECT ip.invention_photo_id AS id, ip.filename, ip.caption, ip.source_url,
+               ip.attribution, ip.is_primary, ip.created_at, ip.photo_date,
+               i.invention_name AS entity_name, i.invention_slug AS entity_slug,
+               i.invention_date, i.invention_year
+        FROM dim_invention_photo ip
+        JOIN dim_invention i ON i.invention_id = ip.invention_id
+    """).fetchall()
+    for r in rows:
+        entity_date = r["invention_date"] or (str(r["invention_year"]) if r["invention_year"] else "")
+        photos.append({
+            "id": r["id"], "table": "dim_invention_photo", "pk": "invention_photo_id",
+            "category": "invention", "category_label": "Invention", "category_emoji": "💡",
+            "filename": r["filename"],
+            "path": f"images/inventions/{r['entity_slug']}/{r['filename']}",
+            "caption": r["caption"] or "",
+            "source_url": r["source_url"] or "",
+            "attribution": r["attribution"] or "",
+            "is_primary": r["is_primary"],
+            "photo_date": r["photo_date"] or "",
+            "exif_camera": "",
+            "created_at": str(r["created_at"] or ""),
+            "entity_name": r["entity_name"],
+            "entity_slug": r["entity_slug"],
+            "entity_url": f"/inventions/{r['entity_slug']}",
+            "entity_date": entity_date,
+            "entity_date_label": f"Année : {entity_date}" if entity_date else "",
+        })
+
+    # ── Creation photos ──
+    rows = conn.execute("""
+        SELECT cp.creation_photo_id AS id, cp.filename, cp.caption, cp.source_url,
+               cp.attribution, cp.is_primary, cp.created_at, cp.photo_date,
+               c.creation_name AS entity_name, c.creation_slug AS entity_slug,
+               c.creation_date, c.creation_year
+        FROM dim_creation_photo cp
+        JOIN dim_creation c ON c.creation_id = cp.creation_id
+    """).fetchall()
+    for r in rows:
+        entity_date = r["creation_date"] or (str(r["creation_year"]) if r["creation_year"] else "")
+        photos.append({
+            "id": r["id"], "table": "dim_creation_photo", "pk": "creation_photo_id",
+            "category": "creation", "category_label": "Création", "category_emoji": "🎨",
+            "filename": r["filename"],
+            "path": f"images/creations/{r['entity_slug']}/{r['filename']}",
+            "caption": r["caption"] or "",
+            "source_url": r["source_url"] or "",
+            "attribution": r["attribution"] or "",
+            "is_primary": r["is_primary"],
+            "photo_date": r["photo_date"] or "",
+            "exif_camera": "",
+            "created_at": str(r["created_at"] or ""),
+            "entity_name": r["entity_name"],
+            "entity_slug": r["entity_slug"],
+            "entity_url": f"/creations/{r['entity_slug']}",
+            "entity_date": entity_date,
+            "entity_date_label": f"Année : {entity_date}" if entity_date else "",
+        })
+
     # Sort by newest first by default
     photos.sort(key=lambda p: p["created_at"], reverse=True)
 
@@ -10970,6 +11030,9 @@ def gallery_photo_update():
         ("dim_event_photo", "event_photo_id"),
         ("dim_person_photo", "person_photo_id"),
         ("dim_monument_photo", "monument_photo_id"),
+        ("dim_legend_photo", "legend_photo_id"),
+        ("dim_invention_photo", "invention_photo_id"),
+        ("dim_creation_photo", "creation_photo_id"),
         ("dim_country_photo", "photo_id"),
         ("dim_region_photo", "photo_id"),
     }
@@ -11013,6 +11076,9 @@ def gallery_photo_delete():
         ("dim_event_photo", "event_photo_id"),
         ("dim_person_photo", "person_photo_id"),
         ("dim_monument_photo", "monument_photo_id"),
+        ("dim_legend_photo", "legend_photo_id"),
+        ("dim_invention_photo", "invention_photo_id"),
+        ("dim_creation_photo", "creation_photo_id"),
         ("dim_country_photo", "photo_id"),
         ("dim_region_photo", "photo_id"),
     }
@@ -11037,6 +11103,18 @@ def gallery_photo_delete():
     elif table == "dim_monument_photo":
         from .services.monument_service import delete_monument_photo
         delete_monument_photo(conn, photo_id, entity_slug)
+        deleted = True
+    elif table == "dim_legend_photo":
+        from .services.legend_service import delete_legend_photo
+        delete_legend_photo(conn, photo_id, entity_slug)
+        deleted = True
+    elif table == "dim_invention_photo":
+        from .services.invention_service import delete_invention_photo
+        delete_invention_photo(conn, photo_id, entity_slug)
+        deleted = True
+    elif table == "dim_creation_photo":
+        from .services.creation_service import delete_creation_photo
+        delete_creation_photo(conn, photo_id, entity_slug)
         deleted = True
     elif table == "dim_country_photo":
         from .services.city_photos import delete_country_photo_from_library
