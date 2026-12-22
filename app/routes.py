@@ -11726,6 +11726,64 @@ def invention_import() -> Response:
 
     log_action("import", "invention", data["invention_slug"], f"Invention importée: {data['invention_name']}")
     photo_status = _auto_import_invention_photo(conn, invention_id, data)
+
+    # Optional: auto-generate & import every checked missing inventor in dim_person before linking
+    created_persons: list[dict] = []
+    raw_auto = (request.form.get("auto_create_inventors") or "").strip()
+    if raw_auto:
+        try:
+            from .services.ai_service import generate_city, load_prompt, load_settings, resolve_provider
+            from .services.person_service import import_person, parse_person_text
+            from .services.relation_service import _match_person_in_list
+
+            requested_names = [n.strip() for n in raw_auto.split("||") if n.strip()]
+            all_persons = [
+                dict(r) for r in conn.execute("SELECT person_id, person_name, person_slug FROM dim_person").fetchall()
+            ]
+            provider = resolve_provider()
+            settings = load_settings(provider)
+            api_key = settings.get("api_key", "")
+            model = (request.form.get("model") or "").strip() or settings.get("model", "gpt-4.1-mini")
+            person_prompt = load_prompt("person_data.txt") if api_key else ""
+
+            for inv_name in requested_names[:6]:
+                if not api_key or _match_person_in_list(inv_name, all_persons):
+                    continue
+                try:
+                    p_res = generate_city(
+                        api_key, model, inv_name, person_prompt,
+                        max_tokens=4000, temperature=0.3, provider=provider, lab_step=True,
+                    )
+                    if p_res.get("success") and p_res.get("reply"):
+                        p_data = parse_person_text(p_res["reply"])
+                        p_data["source_text"] = p_res["reply"]
+                        pid = import_person(conn, p_data)
+                        p_photo_status = _auto_import_person_photo(
+                            conn, pid, p_data["person_slug"], p_data["person_name"],
+                            person_category=p_data.get("person_category") or "",
+                            birth_year=p_data.get("birth_year"),
+                            birth_country=p_data.get("birth_country") or "",
+                        )
+                        all_persons.append({
+                            "person_id": pid,
+                            "person_name": p_data["person_name"],
+                            "person_slug": p_data["person_slug"],
+                        })
+                        log_action("import", "person", p_data["person_slug"],
+                                   f"Inventeur auto-importé avec invention: {p_data['person_name']}")
+                        created_persons.append({
+                            "person_name": p_data["person_name"],
+                            "person_slug": p_data["person_slug"],
+                            "photo_status": p_photo_status,
+                            "redirect": url_for("web.person_detail", person_slug=p_data["person_slug"]),
+                        })
+                except Exception:
+                    conn.rollback()
+                    current_app.logger.exception("Auto-create inventor %s failed for invention %s", inv_name, invention_id)
+        except Exception:
+            conn.rollback()
+            current_app.logger.exception("Auto-create inventors failed for invention %s", invention_id)
+
     try:
         auto_link_person_inventions(conn, invention_id=invention_id)
     except Exception:
@@ -11736,6 +11794,7 @@ def invention_import() -> Response:
         "invention_slug": data["invention_slug"],
         "invention_id": invention_id,
         "photo_status": photo_status,
+        "created_persons": created_persons,
         "redirect": url_for("web.invention_detail", invention_slug=data["invention_slug"]),
     })
 
@@ -11925,7 +11984,7 @@ def ai_lab_suggest_invention() -> Response:
     ex_txt = (f"\nInventions déjà dans ma base (NE PAS proposer) : {', '.join(existing[:80])}") if existing else ""
     prompt = (
         f"Suggère UNE invention réelle et notable ayant un brevet officiel ou ayant transformé durablement les habitudes humaines.{c_txt}{ex_txt}\n"
-        f"Réponds UNIQUEMENT avec le nom précis de l'invention en français, sans commentaire."
+        f"Réponds UNIQUEMENT avec le nom précis de l'invention en français (et le nom de l'inventeur principal entre parenthèses si connu, ex: Dynamite (Alfred Nobel)), sans commentaire."
     )
     result = generate_suggestion(api_key, model, prompt, max_tokens=80, temperature=0.9)
     if result.get("success"):
@@ -12395,17 +12454,38 @@ def creation_photo_import_web(creation_slug: str) -> Response:
 @web.route("/ai-lab/check-person")
 @editor_required
 def ai_lab_check_person() -> Response:
-    """Check whether a person/creator already exists in dim_person."""
+    """Check whether one (`?name=...`) or several (`?names=A||B`) persons already exist in dim_person."""
     from .db import get_db
     from .services.relation_service import _match_person_in_list
 
-    name = (request.args.get("name") or "").strip()
-    if not name or len(name) < 2:
-        return jsonify({"exists": False, "name": name})
+    raw_multi = (request.args.get("names") or "").strip()
     conn = get_db()
     all_persons = [
         dict(r) for r in conn.execute("SELECT person_id, person_name, person_slug FROM dim_person").fetchall()
     ]
+
+    if raw_multi:
+        results = []
+        seen: set[str] = set()
+        for raw_n in raw_multi.split("||"):
+            n = raw_n.strip()
+            if len(n) < 2 or n.casefold() in seen:
+                continue
+            seen.add(n.casefold())
+            m = _match_person_in_list(n, all_persons)
+            if m:
+                results.append({
+                    "exists": True, "name": n,
+                    "person_name": m["person_name"], "person_slug": m["person_slug"],
+                    "person_url": url_for("web.person_detail", person_slug=m["person_slug"]),
+                })
+            else:
+                results.append({"exists": False, "name": n})
+        return jsonify({"results": results})
+
+    name = (request.args.get("name") or "").strip()
+    if not name or len(name) < 2:
+        return jsonify({"exists": False, "name": name})
     match = _match_person_in_list(name, all_persons)
     if match:
         return jsonify({

@@ -771,6 +771,7 @@
             <div class="ai-lab-field">
                 <label class="opt-label" for="ai-invention-input">Nom de l'invention</label>
                 <input type="text" id="ai-invention-input" class="opt-input" placeholder="ex: Machine à vapeur de Watt, Train à vapeur, Téléphone, Pénicilline" spellcheck="false">
+                <div id="inv-inventors-check-box" style="display:none;margin-top:.45rem;padding:.5rem .75rem;border-radius:8px;font-size:.84rem;background:rgba(217,119,6,.08);border:1px solid rgba(217,119,6,.3);"></div>
             </div>
             <div class="ai-lab-field">
                 <label class="opt-label" for="ai-invention-prompt">Prompt (modifiable)</label>
@@ -5900,6 +5901,15 @@
                                         + '<a href="' + d.created_person.redirect + '" target="_blank" rel="noopener" style="color:inherit;font-weight:700;">→ Voir le personnage ↗</a>';
                                     importRes.appendChild(pSpan);
                                 }
+                                if (d.created_persons && d.created_persons.length) {
+                                    d.created_persons.forEach(function(cp) {
+                                        var pDiv = document.createElement('div');
+                                        pDiv.style.marginTop = '.3rem';
+                                        pDiv.innerHTML = '🧑 Inventeur créé et associé : <strong>' + String(cp.person_name).replace(/</g, '&lt;') + '</strong> · '
+                                            + '<a href="' + cp.redirect + '" target="_blank" rel="noopener" style="color:inherit;font-weight:700;">→ Voir le personnage ↗</a>';
+                                        importRes.appendChild(pDiv);
+                                    });
+                                }
                             } else {
                                 importRes.className = 'opt-test-result opt-test-error';
                                 importRes.textContent = '❌ ' + (d.error || 'Erreur');
@@ -5934,6 +5944,59 @@
             }
         }
 
+        var invCheckBox = document.getElementById('inv-inventors-check-box');
+        var invInputEl = document.getElementById('ai-invention-input');
+        var invCheckTimer = null;
+        function splitPersonNames(raw) {
+            return String(raw || '')
+                .split(/\s*(?:,|;|\bet\b|\band\b|&)\s*/i)
+                .map(function(s) { return s.replace(/\([^)]*\)/g, '').trim(); })
+                .filter(function(s) { return s.length >= 3 && !/^\d/.test(s); });
+        }
+        function checkInventionInventors(namesList) {
+            if (!invCheckBox) return;
+            var clean = (namesList || []).filter(Boolean);
+            if (!clean.length) {
+                invCheckBox.style.display = 'none';
+                invCheckBox.innerHTML = '';
+                return;
+            }
+            fetch('/ai-lab/check-person?names=' + encodeURIComponent(clean.join('||')))
+                .then(function(r) { return r.json(); })
+                .then(function(d) {
+                    var rows = d.results || [];
+                    if (!rows.length) { invCheckBox.style.display = 'none'; return; }
+                    invCheckBox.style.display = '';
+                    var anyMissing = rows.some(function(x) { return !x.exists; });
+                    invCheckBox.style.background = anyMissing ? 'rgba(217,119,6,.09)' : 'rgba(22,163,74,.1)';
+                    invCheckBox.style.borderColor = anyMissing ? 'rgba(217,119,6,.35)' : 'rgba(22,163,74,.3)';
+                    var html = '<div style="display:flex;flex-direction:column;gap:.35rem;">';
+                    rows.forEach(function(item) {
+                        var safe = String(item.name).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+                        if (item.exists) {
+                            html += '<div>✅ Inventeur déjà dans la BD : <a href="' + item.person_url + '" target="_blank" rel="noopener" style="font-weight:700;text-decoration:underline;color:#15803d;">' + String(item.person_name).replace(/</g, '&lt;') + ' ↗</a> (sera associé)</div>';
+                        } else {
+                            html += '<label style="display:flex;align-items:center;gap:.45rem;cursor:pointer;margin:0;">'
+                                + '<input type="checkbox" class="inv-auto-create-cb" value="' + safe + '" checked style="width:auto;">'
+                                + '<span>🧑 <strong>' + safe + '</strong> n\'est pas encore dans la BD — créer et associer lors de l\'import</span>'
+                                + '</label>';
+                        }
+                    });
+                    html += '</div>';
+                    invCheckBox.innerHTML = html;
+                })
+                .catch(function() {});
+        }
+        if (invInputEl) {
+            invInputEl.addEventListener('input', function() {
+                clearTimeout(invCheckTimer);
+                invCheckTimer = setTimeout(function() {
+                    var m = String(invInputEl.value || '').match(/\(([^()]{3,120})\)\s*$/);
+                    checkInventionInventors(m ? splitPersonNames(m[1]) : []);
+                }, 400);
+            });
+        }
+
         wireEntityTab({
             tabName: 'invention', deepParam: 'invention',
             suggestBtnId: 'inv-suggest-btn', suggestResId: 'inv-suggest-result',
@@ -5941,6 +6004,24 @@
             fillSuggestFd: function(fd) {
                 fd.append('category', document.getElementById('inv-suggest-category').value);
                 fd.append('period', document.getElementById('inv-suggest-period').value);
+            },
+            onInputUpdated: function(val) {
+                var m = String(val || '').match(/\(([^()]{3,120})\)\s*$/);
+                checkInventionInventors(m ? splitPersonNames(m[1]) : []);
+            },
+            onGenerated: function(reply) {
+                var m = String(reply || '').match(/^INVENTOR\s*=\s*["'](.+?)["']/m);
+                if (m && m[1]) checkInventionInventors(splitPersonNames(m[1]));
+            },
+            fillImportFd: function(fd) {
+                var checked = [];
+                document.querySelectorAll('.inv-auto-create-cb:checked').forEach(function(cb) {
+                    if (cb.value) checked.push(cb.value);
+                });
+                if (checked.length) {
+                    fd.append('auto_create_inventors', checked.join('||'));
+                    ProjetCityAI.append(fd);
+                }
             },
             inputId: 'ai-invention-input', promptId: 'ai-invention-prompt',
             genBtnId: 'ai-invention-generate', genLabel: '🚀 Générer l\'invention',
