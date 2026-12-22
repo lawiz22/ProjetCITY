@@ -7273,43 +7273,32 @@ def event_photo_search(event_slug: str) -> Response:
         region = loc.get("region")
         country = loc.get("country")
 
-    images = search_annotation_images(label, city_name, region, country)
-    return jsonify({"images": images})
+    from .services.photo_search import search_entity_gallery
+    lang = request.args.get("lang", "auto")
+    images = search_entity_gallery(
+        clean_name,
+        context=city_name or country or "",
+        allow_portrait=True,
+        lang=lang,
+        limit=40,
+    )
+    if len(images) < 6:
+        fallback = search_annotation_images(label, city_name, region, country)
+        seen = {img["url"] for img in images}
+        images.extend(img for img in fallback if img.get("url") not in seen)
+    return jsonify({"images": images[:40]})
 
 
 @web.route("/events/<event_slug>/photos/manual-search")
 def event_photo_manual_search(event_slug: str) -> Response:
-    """AJAX: manual keyword search on Wikimedia Commons for event photos."""
-    from .services.city_photos import _search_commons_batch
+    """AJAX: multi-source manual keyword search (Wikidata + Wikipedia + Commons + Openverse) for event photos."""
+    from .services.photo_search import search_entity_gallery
 
     query = request.args.get("q", "").strip()
     if not query:
         return jsonify({"images": []})
-
-    seen_urls: set[str] = set()
-    images: list[dict] = []
-
-    # If query has more than 4 words, search with progressively shorter
-    # sub-queries to get better results from Commons API
-    words = query.split()
-    if len(words) <= 4:
-        images = _search_commons_batch(query, seen_urls, limit=40)
-    else:
-        # 1. Try full query first (may return few results)
-        images.extend(_search_commons_batch(query, seen_urls, limit=20))
-        # 2. Try first 4 words
-        sub = " ".join(words[:4])
-        images.extend(_search_commons_batch(sub, seen_urls, limit=20))
-        # 3. Try first 3 words
-        if len(images) < 20:
-            sub = " ".join(words[:3])
-            images.extend(_search_commons_batch(sub, seen_urls, limit=20))
-        # 4. Try last meaningful words (often the subject)
-        if len(images) < 15:
-            sub = " ".join(words[-3:])
-            images.extend(_search_commons_batch(sub, seen_urls, limit=20))
-
-    return jsonify({"images": images[:40]})
+    lang = request.args.get("lang", "auto")
+    return jsonify({"images": search_entity_gallery("", query=query, allow_portrait=True, lang=lang, limit=40)})
 
 
 @web.route("/events/<event_slug>/photos/import-web", methods=["POST"])
@@ -7937,53 +7926,35 @@ def person_photo_primary(person_slug: str, photo_id: int) -> Response:
 
 @web.route("/persons/<person_slug>/photos/search")
 def person_photo_search(person_slug: str) -> Response:
-    """AJAX: smart search for person photos (Wikipedia + Commons)."""
+    """AJAX: smart multi-source search for person photos (Wikidata + Wikipedia + Commons + Openverse)."""
     from .db import get_db
     from .services.person_service import get_person
-    from .services.city_photos import search_person_images
+    from .services.photo_search import search_entity_gallery
 
     conn = get_db()
     person = get_person(conn, person_slug)
     if person is None:
         return jsonify({"error": "Personnage introuvable.", "images": []})
 
-    images = search_person_images(
-        person_name=person["person_name"],
-        person_category=person.get("person_category"),
-        birth_year=person.get("birth_year"),
-        death_year=person.get("death_year"),
-        birth_country=person.get("birth_country"),
+    images = search_entity_gallery(
+        person["person_name"],
+        context=person.get("birth_country") or "",
+        allow_portrait=True,
+        lang=request.args.get("lang", "auto"),
+        limit=40,
     )
     return jsonify({"images": images})
 
 
 @web.route("/persons/<person_slug>/photos/manual-search")
 def person_photo_manual_search(person_slug: str) -> Response:
-    """AJAX: manual keyword search on Wikimedia Commons for person photos."""
-    from .services.city_photos import _search_commons_batch
+    """AJAX: multi-source manual keyword search for person photos."""
+    from .services.photo_search import search_entity_gallery
 
     query = request.args.get("q", "").strip()
     if not query:
         return jsonify({"images": []})
-
-    seen_urls: set[str] = set()
-    images: list[dict] = []
-
-    words = query.split()
-    if len(words) <= 4:
-        images = _search_commons_batch(query, seen_urls, limit=40)
-    else:
-        images.extend(_search_commons_batch(query, seen_urls, limit=20))
-        sub = " ".join(words[:4])
-        images.extend(_search_commons_batch(sub, seen_urls, limit=20))
-        if len(images) < 20:
-            sub = " ".join(words[:3])
-            images.extend(_search_commons_batch(sub, seen_urls, limit=20))
-        if len(images) < 15:
-            sub = " ".join(words[-3:])
-            images.extend(_search_commons_batch(sub, seen_urls, limit=20))
-
-    return jsonify({"images": images[:40]})
+    return jsonify({"images": search_entity_gallery("", query=query, allow_portrait=True, lang=request.args.get("lang", "auto"), limit=40)})
 
 
 @web.route("/persons/<person_slug>/photos/import-web", methods=["POST"])
@@ -9817,10 +9788,10 @@ def monument_photo_primary(monument_slug: str, photo_id: int) -> Response:
 
 @web.route("/monuments/<monument_slug>/photos/search")
 def monument_photo_search(monument_slug: str) -> Response:
-    """AJAX: smart search for monument photos (Wikipedia + Commons)."""
+    """AJAX: smart multi-source search for monument photos (Wikidata + Wikipedia + Commons + Openverse)."""
     from .db import get_db
     from .services.monument_service import get_monument
-    from .services.city_photos import search_annotation_images
+    from .services.photo_search import search_entity_gallery
 
     conn = get_db()
     monument = get_monument(conn, monument_slug)
@@ -9828,10 +9799,6 @@ def monument_photo_search(monument_slug: str) -> Response:
         return jsonify({"error": "Monument introuvable.", "images": []})
 
     monument_name = monument["monument_name"]
-    construction_year = monument.get("construction_year")
-    label = f"{monument_name} ({construction_year})" if construction_year else monument_name
-
-    # Use first linked city for context
     city_name = ""
     for loc in monument.get("locations", []):
         if loc.get("matched_city_name"):
@@ -9840,44 +9807,31 @@ def monument_photo_search(monument_slug: str) -> Response:
         if loc.get("city_name"):
             city_name = loc["city_name"]
             break
+    if not city_name:
+        for loc in monument.get("locations", []):
+            if loc.get("country"):
+                city_name = loc["country"]
+                break
 
-    country = None
-    for loc in monument.get("locations", []):
-        if loc.get("country"):
-            country = loc["country"]
-            break
-
-    images = search_annotation_images(label, city_name, None, country)
+    images = search_entity_gallery(
+        monument_name,
+        context=city_name,
+        allow_portrait=False,
+        lang=request.args.get("lang", "auto"),
+        limit=40,
+    )
     return jsonify({"images": images})
 
 
 @web.route("/monuments/<monument_slug>/photos/manual-search")
 def monument_photo_manual_search(monument_slug: str) -> Response:
-    """AJAX: manual keyword search on Wikimedia Commons for monument photos."""
-    from .services.city_photos import _search_commons_batch
+    """AJAX: multi-source manual keyword search for monument photos."""
+    from .services.photo_search import search_entity_gallery
 
     query = request.args.get("q", "").strip()
     if not query:
         return jsonify({"images": []})
-
-    seen_urls: set[str] = set()
-    images: list[dict] = []
-
-    words = query.split()
-    if len(words) <= 4:
-        images = _search_commons_batch(query, seen_urls, limit=40)
-    else:
-        images.extend(_search_commons_batch(query, seen_urls, limit=20))
-        sub = " ".join(words[:4])
-        images.extend(_search_commons_batch(sub, seen_urls, limit=20))
-        if len(images) < 20:
-            sub = " ".join(words[:3])
-            images.extend(_search_commons_batch(sub, seen_urls, limit=20))
-        if len(images) < 15:
-            sub = " ".join(words[-3:])
-            images.extend(_search_commons_batch(sub, seen_urls, limit=20))
-
-    return jsonify({"images": images[:40]})
+    return jsonify({"images": search_entity_gallery("", query=query, allow_portrait=False, lang=request.args.get("lang", "auto"), limit=40)})
 
 
 @web.route("/monuments/<monument_slug>/photos/import-web", methods=["POST"])
@@ -10254,59 +10208,52 @@ def legend_photo_primary(legend_slug: str, photo_id: int) -> Response:
 
 @web.route("/legends/<legend_slug>/photos/search")
 def legend_photo_search(legend_slug: str) -> Response:
-    """AJAX: smart search for legend photos (Wikipedia + Commons)."""
+    """AJAX: smart multi-source search for legend photos (Wikidata + Wikipedia + Commons + Openverse)."""
     from .db import get_db
     from .services.legend_service import get_legend
     from .services.city_photos import search_legend_images
+    from .services.photo_search import search_entity_gallery
 
     conn = get_db()
     legend = get_legend(conn, legend_slug)
     if legend is None:
         return jsonify({"error": "Légende introuvable.", "images": []})
 
-    country = None
+    country = ""
     for loc in legend.get("locations", []):
         if loc.get("country"):
             country = loc["country"]
             break
 
-    images = search_legend_images(
-        legend_name=legend["legend_name"],
-        legend_category=legend.get("legend_category"),
-        summary=legend.get("summary"),
-        country=country,
-        year_reported=legend.get("year_reported"),
+    images = search_entity_gallery(
+        legend["legend_name"],
+        context=country,
+        allow_portrait=True,
+        lang=request.args.get("lang", "auto"),
+        limit=40,
     )
-    return jsonify({"images": images})
+    if len(images) < 6:
+        fallback = search_legend_images(
+            legend_name=legend["legend_name"],
+            legend_category=legend.get("legend_category"),
+            summary=legend.get("summary"),
+            country=country or None,
+            year_reported=legend.get("year_reported"),
+        )
+        seen = {img["url"] for img in images}
+        images.extend(img for img in fallback if img.get("url") not in seen)
+    return jsonify({"images": images[:40]})
 
 
 @web.route("/legends/<legend_slug>/photos/manual-search")
 def legend_photo_manual_search(legend_slug: str) -> Response:
-    """AJAX: manual keyword search on Wikimedia Commons for legend photos."""
-    from .services.city_photos import _search_commons_batch
+    """AJAX: multi-source manual keyword search for legend photos."""
+    from .services.photo_search import search_entity_gallery
 
     query = request.args.get("q", "").strip()
     if not query:
         return jsonify({"images": []})
-
-    seen_urls: set[str] = set()
-    images: list[dict] = []
-
-    words = query.split()
-    if len(words) <= 4:
-        images = _search_commons_batch(query, seen_urls, limit=40)
-    else:
-        images.extend(_search_commons_batch(query, seen_urls, limit=20))
-        sub = " ".join(words[:4])
-        images.extend(_search_commons_batch(sub, seen_urls, limit=20))
-        if len(images) < 20:
-            sub = " ".join(words[:3])
-            images.extend(_search_commons_batch(sub, seen_urls, limit=20))
-        if len(images) < 15:
-            sub = " ".join(words[-3:])
-            images.extend(_search_commons_batch(sub, seen_urls, limit=20))
-
-    return jsonify({"images": images[:40]})
+    return jsonify({"images": search_entity_gallery("", query=query, allow_portrait=True, lang=request.args.get("lang", "auto"), limit=40)})
 
 
 @web.route("/legends/<legend_slug>/photos/import-web", methods=["POST"])

@@ -969,3 +969,220 @@ def geographic_images(name: str, region: str | None = None, country: str | None 
     if name and not query:
         results.sort(key=lambda item: name.casefold() not in item["title"].casefold())
     return {"images": results, "unavailable": unavailable}
+
+
+def _wikidata_gallery(
+    queries: list[str],
+    *,
+    langs: tuple[str, ...] = ("en", "fr"),
+    allow_portrait: bool = False,
+    limit: int = 25,
+) -> list[dict]:
+    """Fetch P18 lead images + P373 Commons category images + Wikipedia sitelink article images via Wikidata."""
+    qids: list[str] = []
+    seen_qids: set[str] = set()
+    for q in queries[:3]:
+        q = q.strip()
+        if not q:
+            continue
+        for lang in langs:
+            try:
+                res = _get(
+                    "https://www.wikidata.org/w/api.php",
+                    action="wbsearchentities",
+                    format="json",
+                    search=q,
+                    language=lang,
+                    limit=3,
+                )
+            except (requests.RequestException, ValueError, KeyError, TypeError):
+                continue
+            for hit in res.get("search", []):
+                qid = hit.get("id")
+                if qid and qid not in seen_qids:
+                    seen_qids.add(qid)
+                    qids.append(qid)
+            if qids:
+                break
+        if len(qids) >= 3:
+            break
+
+    if not qids:
+        return []
+
+    try:
+        ent_data = _get(
+            "https://www.wikidata.org/w/api.php",
+            action="wbgetentities",
+            format="json",
+            ids="|".join(qids[:3]),
+            props="claims|sitelinks",
+        )
+    except (requests.RequestException, ValueError, KeyError, TypeError):
+        return []
+
+    entities = ent_data.get("entities", {})
+    p18_files: list[str] = []
+    categories: list[str] = []
+    wiki_titles: list[tuple[str, bool]] = []
+
+    for qid in qids[:3]:
+        ent = entities.get(qid) or {}
+        claims = ent.get("claims", {})
+        p31_ids = {
+            c.get("mainsnak", {}).get("datavalue", {}).get("value", {}).get("id")
+            for c in claims.get("P31", [])
+            if isinstance(c.get("mainsnak", {}).get("datavalue", {}).get("value"), dict)
+        }
+        if p31_ids & _DISAMBIG_LIST_QIDS:
+            continue
+        for c in claims.get("P18", []):
+            val = c.get("mainsnak", {}).get("datavalue", {}).get("value")
+            if isinstance(val, str) and val not in p18_files:
+                p18_files.append(val)
+        for c in claims.get("P373", []):
+            val = c.get("mainsnak", {}).get("datavalue", {}).get("value")
+            if isinstance(val, str) and val not in categories:
+                categories.append(val)
+        sitelinks = ent.get("sitelinks", {})
+        for wlang in langs:
+            skey = f"{wlang}wiki"
+            if skey in sitelinks and isinstance(sitelinks[skey].get("title"), str):
+                wiki_titles.append((sitelinks[skey]["title"], wlang == "fr"))
+
+    gallery: list[dict] = []
+    # 1. Curated P18 images first
+    if p18_files:
+        gallery.extend(_commons_file_info(p18_files[:6], allow_portrait=allow_portrait))
+    # 2. Curated Commons category photos (immune to CirrusSearch overload!)
+    for cat in categories[:2]:
+        if len(gallery) >= limit:
+            break
+        gallery.extend(_commons_category_images(cat, allow_portrait=allow_portrait, limit=limit))
+    # 3. Embedded images from linked Wikipedia articles (EN/FR)
+    for title, is_fr in wiki_titles[:2]:
+        if len(gallery) >= limit:
+            break
+        try:
+            for item in _wiki(title, article=True, french=is_fr):
+                fn = unquote(urlsplit(item["url"]).path.rsplit("/", 1)[-1])
+                if _is_valid_photo(item["url"], fn, width=item.get("width"), height=item.get("height"),
+                                   allow_portrait=allow_portrait):
+                    gallery.append(item)
+        except (requests.RequestException, ValueError, KeyError, TypeError):
+            continue
+    return gallery[:limit]
+
+
+def search_entity_gallery(
+    name: str,
+    *,
+    context: str = "",
+    query: str = "",
+    allow_portrait: bool = False,
+    lang: str = "auto",
+    limit: int = 40,
+) -> list[dict]:
+    """Fast parallel multi-source photo gallery search for monuments, events, persons, legends, and manual queries.
+
+    ``lang`` can be ``'auto'`` (EN+FR, EN prioritized), ``'en'`` (English only), or ``'fr'`` (French only).
+    """
+    is_manual = bool((query or "").strip())
+    search_term = (query or "").strip()[:160] if is_manual else (name or "").strip()
+    if not search_term:
+        return []
+
+    lang_mode = (lang or "auto").strip().lower()
+    if lang_mode not in ("auto", "en", "fr"):
+        lang_mode = "auto"
+    wd_langs: tuple[str, ...] = ("en",) if lang_mode == "en" else (("fr",) if lang_mode == "fr" else ("en", "fr"))
+
+    variants = [search_term] if is_manual else (_name_variants(search_term) or [search_term])
+    primary = variants[0]
+    full_term = f"{primary} {context}".strip() if (context and not is_manual and context.casefold() not in primary.casefold()) else primary
+
+    def _run_wikidata() -> list[dict]:
+        wd_queries = list(variants[:2])
+        if full_term not in wd_queries:
+            wd_queries.append(full_term)
+        return _wikidata_gallery(wd_queries, langs=wd_langs, allow_portrait=allow_portrait, limit=25)
+
+    def _run_wiki(french: bool) -> list[dict]:
+        out: list[dict] = []
+        for term in dict.fromkeys((primary, full_term)):
+            try:
+                batch = _wiki(term, french=french)
+            except (requests.RequestException, ValueError, KeyError, TypeError):
+                batch = []
+            for item in batch:
+                fn = unquote(urlsplit(item["url"]).path.rsplit("/", 1)[-1])
+                if _is_valid_photo(item["url"], fn, width=item.get("width"), height=item.get("height"),
+                                   allow_portrait=allow_portrait):
+                    out.append(item)
+            if out:
+                break
+        return out
+
+    def _run_commons() -> list[dict]:
+        out: list[dict] = []
+        for term in dict.fromkeys((full_term, primary)):
+            try:
+                batch = _wiki(term, commons=True)
+            except (requests.RequestException, ValueError, KeyError, TypeError):
+                batch = []
+            for item in batch:
+                fn = unquote(urlsplit(item["url"]).path.rsplit("/", 1)[-1])
+                if _is_valid_photo(item["url"], fn, width=item.get("width"), height=item.get("height"),
+                                   allow_portrait=allow_portrait):
+                    out.append(item)
+            if out:
+                break
+        return out
+
+    def _run_openverse() -> list[dict]:
+        try:
+            return _openverse(primary)
+        except (requests.RequestException, ValueError, KeyError, TypeError):
+            return []
+
+    # Run selected sources in parallel with priority ordering: Wikidata -> Wiki -> Commons -> Openverse
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        futures = [pool.submit(_run_wikidata)]
+        if lang_mode in ("auto", "en"):
+            futures.append(pool.submit(_run_wiki, False))
+        if lang_mode in ("auto", "fr"):
+            futures.append(pool.submit(_run_wiki, True))
+        futures.append(pool.submit(_run_commons))
+        futures.append(pool.submit(_run_openverse))
+        ordered_batches = []
+        for fut in futures:
+            try:
+                ordered_batches.append(fut.result())
+            except Exception:
+                ordered_batches.append([])
+
+    deduped: list[dict] = []
+    seen_keys: set[str] = set()
+    for batch in ordered_batches:
+        for item in batch:
+            url = item.get("url") or ""
+            if not url:
+                continue
+            parts = urlsplit(url)
+            key = unquote(parts.path).replace(" ", "_") if parts.hostname == "upload.wikimedia.org" else url
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            thumb = item.get("thumb_url") or item.get("thumb") or url
+            deduped.append({
+                "url": url,
+                "thumb_url": thumb,
+                "title": item.get("title") or "",
+                "description": item.get("description") or item.get("attribution") or "",
+                "width": item.get("width") or 0,
+                "height": item.get("height") or 0,
+                "source_page": item.get("source_page") or "",
+            })
+            if len(deduped) >= limit:
+                return deduped
+    return deduped

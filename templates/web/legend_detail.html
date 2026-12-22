@@ -227,9 +227,14 @@
             <h3>🔍 Recherche de photos — {{ legend.legend_name }}</h3>
             <button type="button" class="photo-search-modal-close">&times;</button>
         </div>
-        <div class="photo-search-tabs">
+        <div class="photo-search-tabs" style="align-items:center;">
             <button type="button" class="photo-search-tab active" data-leg-tab="auto">🌐 Recherche auto</button>
             <button type="button" class="photo-search-tab" data-leg-tab="manual">🔎 Recherche manuelle</button>
+            <select id="leg-photo-lang" title="Langue prioritaire de recherche photo" style="margin-left:auto;width:auto;padding:.22rem .55rem;font-size:.8rem;border-radius:8px;border:1px solid rgba(15,23,42,.18);background:#fff;">
+                <option value="auto">🌐 EN+FR</option>
+                <option value="en">🇬🇧 EN</option>
+                <option value="fr">🇫🇷 FR</option>
+            </select>
         </div>
         <div class="photo-search-modal-body">
             <div id="leg-auto-panel">
@@ -330,6 +335,21 @@ function openLightbox(src) {
     var countEl = document.getElementById('leg-photo-count');
     var importBtn = document.getElementById('leg-photo-import-btn');
     var autoLoaded = false;
+    var photoLangEl = document.getElementById('leg-photo-lang');
+    if (photoLangEl) {
+        var savedLang = localStorage.getItem('ccs-photo-lang');
+        if (savedLang && ['auto', 'en', 'fr'].indexOf(savedLang) !== -1) photoLangEl.value = savedLang;
+        photoLangEl.addEventListener('change', function() {
+            localStorage.setItem('ccs-photo-lang', photoLangEl.value);
+            if (document.getElementById('leg-manual-panel').style.display !== 'none') {
+                doManualSearch();
+            } else {
+                autoLoaded = false;
+                openModal();
+            }
+        });
+    }
+    function getPhotoLang() { return photoLangEl ? photoLangEl.value : 'auto'; }
 
     function openModal() {
         modal.style.display = '';
@@ -337,7 +357,7 @@ function openLightbox(src) {
             autoLoaded = true;
             autoStatus.textContent = '⏳ Recherche en cours…';
             autoGrid.innerHTML = '';
-            fetch('/legends/' + encodeURIComponent(slug) + '/photos/search')
+            fetch('/legends/' + encodeURIComponent(slug) + '/photos/search?lang=' + encodeURIComponent(getPhotoLang()))
                 .then(function(r) { return r.json(); })
                 .then(function(d) {
                     if (d.images && d.images.length) {
@@ -523,7 +543,7 @@ function openLightbox(src) {
         if (!q.trim()) return;
         manualStatus.textContent = '⏳ Recherche « ' + q + ' »…';
         manualGrid.innerHTML = '';
-        fetch('/legends/' + encodeURIComponent(slug) + '/photos/manual-search?q=' + encodeURIComponent(q))
+        fetch('/legends/' + encodeURIComponent(slug) + '/photos/manual-search?q=' + encodeURIComponent(q) + '&lang=' + encodeURIComponent(getPhotoLang()))
             .then(function(r) { return r.json(); })
             .then(function(d) {
                 if (d.images && d.images.length) {
