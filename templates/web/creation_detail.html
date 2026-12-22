@@ -61,7 +61,21 @@
     </section>
     {% if primary_photo %}
     <section class="panel event-desc-photo-panel">
-        <img src="{{ url_for('static', filename=primary_photo.photo_path|thumb_url) }}" alt="{{ primary_photo.caption or creation.creation_name }}">
+        <img src="{{ url_for('static', filename=primary_photo.photo_path|thumb_url) }}" alt="{{ primary_photo.caption or creation.creation_name }}"
+             style="cursor:zoom-in;"
+             data-pv-src="{{ url_for('static', filename=primary_photo.photo_path) }}"
+             data-pv-group="cr-photos"
+             data-pv-entity="{{ creation.creation_name }}"
+             data-pv-slug="{{ creation.creation_slug }}"
+             data-pv-table="dim_creation_photo"
+             data-pv-pk="creation_photo_id"
+             data-pv-id="{{ primary_photo.creation_photo_id }}"
+             data-pv-caption="{{ primary_photo.caption or '' }}"
+             data-pv-attribution="{{ primary_photo.attribution or '' }}"
+             data-pv-source="{{ primary_photo.source_url or '' }}"
+             data-pv-date="{{ primary_photo.photo_date or '' }}"
+             data-pv-primary="1"
+             data-pv-created="{{ primary_photo.created_at or '' }}">
         {% if primary_photo.caption %}<span class="event-desc-photo-caption">{{ primary_photo.caption }}</span>{% endif %}
     </section>
     {% endif %}
@@ -298,7 +312,21 @@
         <div class="photo-gallery-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:.75rem;">
             {% for ph in creation.photos %}
             <div style="border-radius:10px;overflow:hidden;border:1px solid rgba(15,23,42,.1);background:#fff;">
-                <img src="{{ url_for('static', filename=ph.photo_path|thumb_url) }}" alt="{{ ph.caption or creation.creation_name }}" style="width:100%;height:150px;object-fit:cover;display:block;">
+                <img src="{{ url_for('static', filename=ph.photo_path|thumb_url) }}" alt="{{ ph.caption or creation.creation_name }}"
+                     style="width:100%;height:150px;object-fit:cover;display:block;cursor:zoom-in;"
+                     data-pv-src="{{ url_for('static', filename=ph.photo_path) }}"
+                     data-pv-group="cr-photos-grid"
+                     data-pv-entity="{{ creation.creation_name }}"
+                     data-pv-slug="{{ creation.creation_slug }}"
+                     data-pv-table="dim_creation_photo"
+                     data-pv-pk="creation_photo_id"
+                     data-pv-id="{{ ph.creation_photo_id }}"
+                     data-pv-caption="{{ ph.caption or '' }}"
+                     data-pv-attribution="{{ ph.attribution or '' }}"
+                     data-pv-source="{{ ph.source_url or '' }}"
+                     data-pv-date="{{ ph.photo_date or '' }}"
+                     data-pv-primary="{{ '1' if ph.is_primary else '0' }}"
+                     data-pv-created="{{ ph.created_at or '' }}">
                 {% if is_editor %}
                 <div style="display:flex;gap:.35rem;padding:.4rem;">
                     {% if not ph.is_primary %}

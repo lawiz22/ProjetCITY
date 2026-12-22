@@ -8649,3 +8649,52 @@ mark.diff-add {
     padding: 0 .4rem;
     font-weight: 700;
 }
+
+/* Unified Photo Viewer 1x–6x Zoom Toolbar */
+.pv-zoom-bar {
+    position: absolute;
+    left: 50%;
+    bottom: 12px;
+    transform: translateX(-50%);
+    z-index: 12;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 4px 7px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, .78);
+    backdrop-filter: blur(6px);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, .35);
+    color: #fff;
+}
+.pv-zoom-bar button {
+    width: auto !important;
+    min-width: 28px;
+    height: 26px;
+    padding: 0 7px;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: #e2e8f0;
+    font-size: .76rem;
+    font-weight: 700;
+    cursor: pointer;
+    line-height: 1;
+    transition: background .15s, color .15s;
+}
+.pv-zoom-bar button:hover {
+    background: rgba(255, 255, 255, .18);
+    color: #fff;
+}
+.pv-zoom-bar button.is-active {
+    background: #2563eb;
+    color: #fff;
+}
+.pv-zoom-pct {
+    font-size: .73rem;
+    font-weight: 600;
+    min-width: 40px;
+    text-align: center;
+    color: #cbd5e1;
+    font-variant-numeric: tabular-nums;
+}

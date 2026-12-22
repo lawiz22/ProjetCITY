@@ -18,7 +18,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700&family=Space+Grotesk:wght@400;500;700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
     {% block head_extra %}{% endblock %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}?v=64">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}?v=65">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.2.0"></script>
@@ -26,6 +26,7 @@
     <script defer src="{{ url_for('static', filename='js/charts.js') }}"></script>
     <script defer src="{{ url_for('static', filename='js/tables.js') }}"></script>
     <script defer src="{{ url_for('static', filename='js/collapsible-panels.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/photo_viewer.js') }}?v=1"></script>
     <script src="{{ url_for('static', filename='js/dir-pager.js') }}"></script>
 <script src="{{ url_for('static', filename='js/ai_picker.js') }}?v=1"></script>
 </head>
@@ -134,6 +135,48 @@
             {% block content %}{% endblock %}
         </main>
     </div>
+    <!-- Unified Gallery-style Photo Viewer Modal (1x–6x zoom + metadata) -->
+    <div class="gal-modal-backdrop" id="ccs-photo-viewer-backdrop" data-is-admin="{{ '1' if current_user and current_user.role == 'admin' else '0' }}" style="display:none">
+        <button type="button" class="gal-modal-nav gal-modal-prev" id="ccs-pv-prev" title="Photo précédente">‹</button>
+        <button type="button" class="gal-modal-nav gal-modal-next" id="ccs-pv-next" title="Photo suivante">›</button>
+        <div class="gal-modal" id="ccs-pv-modal">
+            <button type="button" class="gal-modal-close" id="ccs-pv-close" title="Fermer">✕</button>
+            <div class="gal-modal-body">
+                <div class="gal-modal-img-wrap" id="ccs-pv-img-wrap">
+                    <img id="ccs-pv-img" src="" alt="">
+                </div>
+                <div class="gal-modal-info">
+                    <h3 id="ccs-pv-entity"></h3>
+                    <div class="gal-modal-fields" id="ccs-pv-fields">
+                        <label>📅 Date de la photo
+                            <input type="text" id="ccs-pv-date" placeholder="AAAA-MM-JJ">
+                        </label>
+                        <label>📝 Légende
+                            <input type="text" id="ccs-pv-caption">
+                        </label>
+                        <label>©️ Attribution
+                            <input type="text" id="ccs-pv-attribution">
+                        </label>
+                        <label>🔗 Source URL
+                            <input type="text" id="ccs-pv-source">
+                        </label>
+                    </div>
+                    <p class="gal-modal-meta" id="ccs-pv-meta"></p>
+                    <div class="gal-modal-actions">
+                        {% if current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
+                        <button type="button" class="primary-button" id="ccs-pv-save">💾 Enregistrer</button>
+                        {% endif %}
+                        <a id="ccs-pv-orig" href="#" target="_blank" rel="noopener" class="secondary-button">Ouvrir l'original ↗</a>
+                        {% if current_user and current_user.role == 'admin' %}
+                        <button type="button" class="danger-button" id="ccs-pv-delete">🗑️ Supprimer</button>
+                        {% endif %}
+                    </div>
+                    <div id="ccs-pv-status" class="gal-modal-status"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     {% block scripts_extra %}{% endblock %}
 </body>
 </html>
