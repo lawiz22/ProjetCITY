@@ -1,0 +1,365 @@
+{% extends 'web/base.html' %}
+
+{% block content %}
+<div class="dashboard-canvas">
+<section class="dash-filters" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.65rem;">
+    <form method="get" action="{{ url_for('web.charts_page') }}" class="dash-filter-form" id="dash-filter-form">
+        <input type="hidden" name="countries_applied" value="1">
+        <input type="hidden" name="regions_applied" value="1" id="dash-regions-applied">
+        <button type="button" class="secondary-button dash-filter-trigger" id="dash-country-open">
+            Pays ({{ active_country_options|length }})
+        </button>
+        <button type="button" class="secondary-button dash-filter-trigger" id="dash-region-open">
+            Régions{% if filters.region_selection_applied %} ({{ filters.region|length }}){% endif %}
+        </button>
+        {% if filters.country_selection_applied or filters.region or filters.region_selection_applied %}
+        <a href="{{ url_for('web.charts_page') }}" class="dash-reset" title="Réinitialiser">✕</a>
+        {% endif %}
+
+        <div class="photo-search-modal dash-country-modal" id="dash-country-modal" hidden>
+            <div class="photo-search-modal-backdrop" data-country-close></div>
+            <div class="photo-search-modal-content dash-country-modal-content" role="dialog" aria-modal="true" aria-labelledby="dash-country-title">
+                <div class="photo-search-modal-header">
+                    <div>
+                        <h3 id="dash-country-title">Pays des graphiques</h3>
+                        <p>Sélectionnez un ou plusieurs pays à comparer.</p>
+                    </div>
+                    <button type="button" class="photo-search-modal-close" data-country-close aria-label="Fermer">×</button>
+                </div>
+                <div class="dash-region-toolbar">
+                    <button type="button" class="secondary-button" data-country-global="all">Tout cocher</button>
+                    <button type="button" class="secondary-button" data-country-global="none">Tout décocher</button>
+                </div>
+                <div class="photo-search-modal-body dash-country-grid" id="dash-country-grid">
+                    {% for country in country_options %}
+                    <label class="dash-country-choice">
+                        <input type="checkbox" name="country" value="{{ country.value }}" {% if country in active_country_options %}checked{% endif %}>
+                        <img src="{{ flag_url(country.value) }}" alt="" class="flag-icon">
+                        <span>{{ country.label }}</span>
+                    </label>
+                    {% endfor %}
+                </div>
+                <div class="photo-search-modal-footer dash-region-footer">
+                    <span id="dash-country-count"></span>
+                    <button type="button" class="secondary-button" data-country-close>Annuler</button>
+                    <button type="button" class="primary-button" id="dash-country-apply">Appliquer</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="photo-search-modal dash-region-modal" id="dash-region-modal" hidden>
+            <div class="photo-search-modal-backdrop" data-region-close></div>
+            <div class="photo-search-modal-content dash-region-modal-content" role="dialog" aria-modal="true" aria-labelledby="dash-region-title">
+                <div class="photo-search-modal-header">
+                    <div>
+                        <h3 id="dash-region-title">Régions des graphiques</h3>
+                        <p>Sélectionnez les régions à inclure pour les pays actifs.</p>
+                    </div>
+                    <button type="button" class="photo-search-modal-close" data-region-close aria-label="Fermer">×</button>
+                </div>
+                <div class="dash-region-toolbar">
+                    <button type="button" class="secondary-button" data-region-global="all">Tout cocher</button>
+                    <button type="button" class="secondary-button" data-region-global="none">Tout décocher</button>
+                </div>
+                {% if region_groups|length > 1 %}
+                <div class="dash-region-tabs" role="tablist" aria-label="Pays">
+                    {% for group in region_groups %}
+                    <button type="button" class="dash-region-tab{% if loop.first %} active{% endif %}"
+                            id="dash-region-tab-{{ loop.index }}" role="tab"
+                            aria-selected="{{ 'true' if loop.first else 'false' }}"
+                            aria-controls="dash-region-panel-{{ loop.index }}"
+                            data-region-tab="dash-region-panel-{{ loop.index }}">
+                        <img src="{{ flag_url(group.country.value) }}" alt="" class="flag-icon">
+                        <span>{{ group.country.label }}</span>
+                        <small data-region-tab-count></small>
+                    </button>
+                    {% endfor %}
+                </div>
+                {% endif %}
+                <div class="photo-search-modal-body dash-region-groups" id="dash-region-groups">
+                    {% for group in region_groups %}
+                    <section class="dash-region-country" id="dash-region-panel-{{ loop.index }}"
+                             data-region-country role="tabpanel"
+                             aria-labelledby="dash-region-tab-{{ loop.index }}"
+                             {% if not loop.first %}hidden{% endif %}>
+                        <div class="dash-region-country-head">
+                            <h4><img src="{{ flag_url(group.country.value) }}" alt="" class="flag-icon"> {{ group.country.label }}</h4>
+                            <div>
+                                <button type="button" data-region-country-action="all">Tout</button>
+                                <button type="button" data-region-country-action="none">Aucun</button>
+                            </div>
+                        </div>
+                        <div class="dash-region-grid">
+                            {% for region in group.regions %}
+                            <label class="dash-region-choice">
+                                <input type="checkbox" name="region" value="{{ region.value }}" {% if (not filters.region_selection_applied and not filters.region) or region.value in filters.region %}checked{% endif %}>
+                                <span>{{ region.label }}</span>
+                            </label>
+                            {% endfor %}
+                        </div>
+                    </section>
+                    {% else %}
+                    <p>Aucune région n'est enregistrée pour les pays sélectionnés.</p>
+                    {% endfor %}
+                </div>
+                <div class="photo-search-modal-footer dash-region-footer">
+                    <span id="dash-region-count"></span>
+                    <button type="button" class="secondary-button" data-region-close>Annuler</button>
+                    <button type="submit" class="primary-button">Appliquer</button>
+                </div>
+            </div>
+        </div>
+    </form>
+    {% if current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
+    <a href="{{ url_for('web.dashboard_pdf', **request.args) }}" class="secondary-button inline-button" style="width:auto;">📄 Exporter PDF</a>
+    {% endif %}
+</section>
+
+<section class="panel-grid panel-grid-2">
+    <article class="panel">
+        <div class="panel-head">
+            <h2>Évolution de la population nationale</h2>
+            <div class="chart-view-tabs">
+                <button class="chart-view-tab active" data-swap-target="pop-country">Par pays</button>
+                <button class="chart-view-tab" data-swap-target="pop-region">Par région</button>
+            </div>
+        </div>
+        <div class="chart-block chart-swap-block" id="pop-country">
+            <div class="chart-frame">
+                <canvas class="chart-canvas" data-chart='{{ chart_payload.popEvolution | tojson }}' data-chart-type="line" data-chart-filename="dashboard-pop-evolution"></canvas>
+            </div>
+        </div>
+        <div class="chart-block chart-swap-block" id="pop-region" style="display:none">
+            <div class="chart-frame">
+                <canvas class="chart-canvas" data-chart-lazy='{{ chart_payload.popEvolutionRegion | tojson }}' data-chart-type="line" data-chart-filename="dashboard-pop-evolution-region"></canvas>
+            </div>
+        </div>
+    </article>
+
+    <article class="panel">
+        <div class="panel-head">
+            <h2>Nombre de villes par décennie</h2>
+            <div class="chart-view-tabs">
+                <button class="chart-view-tab active" data-swap-target="cnt-country">Par pays</button>
+                <button class="chart-view-tab" data-swap-target="cnt-region">Par région</button>
+            </div>
+        </div>
+        <div class="chart-block chart-swap-block" id="cnt-country">
+            <div class="chart-frame">
+                <canvas class="chart-canvas" data-chart='{{ chart_payload.cityCount | tojson }}' data-chart-type="line" data-chart-filename="dashboard-city-count"></canvas>
+            </div>
+        </div>
+        <div class="chart-block chart-swap-block" id="cnt-region" style="display:none">
+            <div class="chart-frame">
+                <canvas class="chart-canvas" data-chart-lazy='{{ chart_payload.cityCountRegion | tojson }}' data-chart-type="line" data-chart-filename="dashboard-city-count-region"></canvas>
+            </div>
+        </div>
+    </article>
+</section>
+
+<section class="panel-grid panel-grid-2">
+    <article class="panel">
+        <div class="panel-head">
+            <h2>Top populations récentes</h2>
+            <a href="{{ url_for('web.city_directory', country=filters.country, region=filters.region, period=filters.period, search=filters.search) }}">Voir les villes</a>
+        </div>
+        <div class="chart-block">
+            <div class="chart-toolbar">
+                <button type="button" class="secondary-button chart-export" data-chart-export>Exporter PNG</button>
+            </div>
+            <div class="chart-frame">
+                <canvas class="chart-canvas" data-chart='{{ chart_payload.topPopulations | tojson }}' data-chart-type="bar" data-chart-filename="dashboard-top-populations"></canvas>
+            </div>
+        </div>
+    </article>
+    <article class="panel">
+        <div class="panel-head">
+            <h2>Événements par décennie</h2>
+        </div>
+        <div class="chart-block">
+            <div class="chart-toolbar">
+                <button type="button" class="secondary-button chart-export" data-chart-export>Exporter PNG</button>
+            </div>
+            <div class="chart-frame">
+                <canvas class="chart-canvas" data-chart='{{ chart_payload.eventsByDecade | tojson }}' data-chart-type="bar" data-chart-stacked="true" data-chart-filename="dashboard-events-decade"></canvas>
+            </div>
+        </div>
+    </article>
+</section>
+
+<section class="panel-grid panel-grid-2">
+    <article class="panel">
+        <div class="panel-head">
+            <h2>Ville la plus peuplée par décennie</h2>
+        </div>
+        <div class="chart-block">
+            <div class="chart-toolbar">
+                <button type="button" class="secondary-button chart-export" data-chart-export>Exporter PNG</button>
+            </div>
+            <div class="chart-frame">
+                <canvas class="chart-canvas" data-chart='{{ chart_payload.topPopByDecade | tojson }}' data-chart-type="bar" data-chart-filename="dashboard-top-pop-decade"></canvas>
+            </div>
+        </div>
+    </article>
+</section>
+
+<section class="panel-grid panel-grid-4">
+    <article class="panel">
+        <div class="panel-head"><h2>Top croissances</h2></div>
+        <div class="data-list">
+            {% for row in growth_leaders %}
+            <div class="data-row">
+                <div>
+                    <strong><span style="color:#22c55e;">▲</span> {{ row.city_name }}</strong>
+                    <span>{{ row.country }} · {{ row.region }} · En croissance depuis {{ row.growth_since }}</span>
+                </div>
+                <strong style="color:#22c55e;">×{{ row.growth_factor }}</strong>
+            </div>
+            {% endfor %}
+        </div>
+    </article>
+    <article class="panel">
+        <div class="panel-head"><h2>Top décroissances</h2></div>
+        <div class="data-list">
+            {% for row in decline_leaders %}
+            <div class="data-row">
+                <div>
+                    <strong><span style="color:#ef4444;">▼</span> {{ row.city_name }}</strong>
+                    <span>{{ row.country }} · {{ row.region }} · En déclin depuis {{ row.peak_year }}</span>
+                </div>
+                <strong style="color:#ef4444;">{{ row.decline_pct }}%</strong>
+            </div>
+            {% endfor %}
+        </div>
+    </article>
+    <article class="panel">
+        <div class="panel-head"><h2>Villes au pic</h2></div>
+        <div class="data-list">
+            {% for row in peak_cities %}
+            <div class="data-row">
+                <div>
+                    <strong>{{ row.city_name }}</strong>
+                    <span>{{ row.country }} · {{ row.region }}</span>
+                </div>
+                <strong>{{ '{:,}'.format(row.peak_population).replace(',', ' ') }}</strong>
+            </div>
+            {% endfor %}
+        </div>
+    </article>
+    <article class="panel">
+        <div class="panel-head"><h2>Périodes de déclin</h2></div>
+        <div class="data-list">
+            {% for row in decline_cities %}
+            <div class="data-row">
+                <div>
+                    <strong>{{ row.city_name }}</strong>
+                    <span>{{ row.start_year }} → {{ row.end_year }}</span>
+                </div>
+                <strong>{{ '{:,}'.format(row.population_change).replace(',', ' ') }}</strong>
+            </div>
+            {% endfor %}
+        </div>
+    </article>
+</section>
+</div>
+
+<script>
+// Country modal multi-select
+(function(){
+    const btn = document.getElementById('dash-country-open');
+    const modal = document.getElementById('dash-country-modal');
+    const grid = document.getElementById('dash-country-grid');
+    const count = document.getElementById('dash-country-count');
+    const apply = document.getElementById('dash-country-apply');
+    const form = document.getElementById('dash-filter-form');
+    const regionsApplied = document.getElementById('dash-regions-applied');
+    const regionGroups = document.getElementById('dash-region-groups');
+    let initialSelection = [];
+    if(!btn || !modal || !grid || !form) return;
+    function updateCount() {
+        const selected = grid.querySelectorAll('input[type="checkbox"]:checked').length;
+        count.textContent = selected + ' pays sélectionné' + (selected !== 1 ? 's' : '');
+    }
+    function setOpen(open) {
+        if (open) initialSelection = Array.from(grid.querySelectorAll('input[type="checkbox"]'), i => i.checked);
+        modal.hidden = !open;
+        document.body.style.overflow = open ? 'hidden' : '';
+    }
+    function cancelSelection() {
+        grid.querySelectorAll('input[type="checkbox"]').forEach((i, idx) => { i.checked = initialSelection[idx]; });
+        updateCount(); setOpen(false);
+    }
+    btn.addEventListener('click', () => setOpen(true));
+    grid.addEventListener('change', updateCount);
+    modal.querySelectorAll('[data-country-close]').forEach(c => c.addEventListener('click', cancelSelection));
+    modal.querySelectorAll('[data-country-global]').forEach(a => a.addEventListener('click', () => {
+        const checked = a.dataset.countryGlobal === 'all';
+        grid.querySelectorAll('input[type="checkbox"]').forEach(i => { i.checked = checked; });
+        updateCount();
+    }));
+    apply.addEventListener('click', () => {
+        regionsApplied.disabled = true;
+        regionGroups.querySelectorAll('input[type="checkbox"]').forEach(i => { i.disabled = true; });
+        form.submit();
+    });
+    updateCount();
+})();
+// Region modal multi-select
+(function(){
+    const btn = document.getElementById('dash-region-open');
+    const modal = document.getElementById('dash-region-modal');
+    const groups = document.getElementById('dash-region-groups');
+    const count = document.getElementById('dash-region-count');
+    let initialSelection = [];
+    if(!btn || !modal || !groups) return;
+    function setOpen(open) {
+        if (open) initialSelection = Array.from(groups.querySelectorAll('input[type="checkbox"]'), i => i.checked);
+        modal.hidden = !open;
+        document.body.style.overflow = open ? 'hidden' : '';
+    }
+    function updateCount() {
+        const sel = groups.querySelectorAll('input[type="checkbox"]:checked').length;
+        count.textContent = sel + ' région' + (sel !== 1 ? 's' : '') + ' sélectionnée' + (sel !== 1 ? 's' : '');
+    }
+    btn.addEventListener('click', () => setOpen(true));
+    groups.addEventListener('change', updateCount);
+    modal.querySelectorAll('[data-region-close]').forEach(c => c.addEventListener('click', () => {
+        groups.querySelectorAll('input[type="checkbox"]').forEach((i, idx) => { i.checked = initialSelection[idx]; });
+        updateCount(); setOpen(false);
+    }));
+    modal.querySelectorAll('[data-region-global]').forEach(a => a.addEventListener('click', () => {
+        const checked = a.dataset.regionGlobal === 'all';
+        groups.querySelectorAll('input[type="checkbox"]').forEach(i => { i.checked = checked; });
+        updateCount();
+    }));
+    modal.querySelectorAll('[data-region-tab]').forEach(tab => tab.addEventListener('click', () => {
+        modal.querySelectorAll('[data-region-tab]').forEach(t => { t.classList.remove('active'); t.setAttribute('aria-selected', 'false'); });
+        modal.querySelectorAll('[data-region-country]').forEach(p => { p.hidden = true; });
+        tab.classList.add('active'); tab.setAttribute('aria-selected', 'true');
+        const target = document.getElementById(tab.dataset.regionTab);
+        if (target) target.hidden = false;
+    }));
+    updateCount();
+})();
+// Chart swap tabs (Par pays / Par région)
+document.querySelectorAll('.chart-view-tab').forEach(btn => {
+    btn.addEventListener('click', function() {
+        const panel = this.closest('.panel');
+        const targetId = this.dataset.swapTarget;
+        panel.querySelectorAll('.chart-view-tab').forEach(b => b.classList.remove('active'));
+        this.classList.add('active');
+        panel.querySelectorAll('.chart-swap-block').forEach(blk => {
+            blk.style.display = blk.id === targetId ? '' : 'none';
+            if (blk.id === targetId) {
+                const lazyCanvas = blk.querySelector('canvas[data-chart-lazy]');
+                if (lazyCanvas && window.initSingleChart) {
+                    lazyCanvas.setAttribute('data-chart', lazyCanvas.getAttribute('data-chart-lazy'));
+                    lazyCanvas.removeAttribute('data-chart-lazy');
+                    window.initSingleChart(lazyCanvas);
+                }
+            }
+        });
+    });
+});
+</script>
+{% endblock %}
