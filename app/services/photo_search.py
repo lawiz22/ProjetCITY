@@ -860,42 +860,75 @@ def invention_image(name: str, *, inventor: str = "", year: int | None = None) -
     if not variants:
         return None
     token_sets = [_tokens(v) for v in variants if _tokens(v)]
-    queries = list(variants[:2])
-    if inventor:
-        queries.append(f"{variants[0]} {inventor.split(',')[0].strip()}")
+    first_inventor = inventor.split(",")[0].strip() if inventor else ""
+    queries: list[str] = []
+    if first_inventor:
+        queries.append(f"{variants[0]} {first_inventor}")
+    queries.extend(variants[:2])
 
-    found = _wikidata_image(queries, langs=("en", "fr"), allow_portrait=True)
+    found = _wikidata_image(queries, langs=("en", "fr"), country=first_inventor, allow_portrait=True)
     if found:
         return found
 
-    found = _wikipedia_lead_image(queries, langs=("en", "fr"), allow_portrait=True, name_token_sets=token_sets)
+    found = _wikipedia_lead_image(
+        queries, langs=("en", "fr"), country=first_inventor,
+        allow_portrait=True, name_token_sets=token_sets,
+    )
     if found:
         return found
 
-    commons_queries = [f"{variants[0]} {year}".strip() if year else variants[0], variants[0]]
+    commons_queries = [f"{variants[0]} {first_inventor}".strip() if first_inventor else variants[0], variants[0]]
     return _commons_search_image(commons_queries, name_token_sets=token_sets, allow_portrait=True)
 
 
 def creation_image(name: str, *, creator: str = "", category: str = "", year: int | None = None) -> dict | None:
-    """Find a photograph, artwork reproduction, or album/book cover for a creation."""
+    """Find an accurate artwork/manuscript/album image for a creation, disambiguated by creator.
+
+    Never grabs an unrelated homonym (e.g. 'Pizza quatre saisons' for Vivaldi's 'Les Quatre Saisons');
+    falls back to the creator's portrait if the work itself has no dedicated free image.
+    """
     variants = _name_variants(name)
     if not variants:
         return None
     token_sets = [_tokens(v) for v in variants if _tokens(v)]
-    queries = list(variants[:2])
-    if creator:
-        queries.append(f"{variants[0]} {creator.split(',')[0].strip()}")
+    first_creator = creator.split(",")[0].strip() if creator else ""
+    creator_surname = first_creator.split()[-1] if first_creator else ""
 
-    found = _wikidata_image(queries, langs=("en", "fr"), allow_portrait=True)
+    queries: list[str] = []
+    if first_creator:
+        queries.append(f"{variants[0]} {first_creator}")
+    if creator_surname and creator_surname != first_creator:
+        queries.append(f"{variants[0]} {creator_surname}")
+    queries.append(variants[0])
+
+    # 1. Wikipedia (require creator surname in title/extract when creator is known to reject homonyms like pizza!)
+    found = _wikipedia_lead_image(
+        queries,
+        langs=("en", "fr"),
+        city=creator_surname,
+        allow_portrait=True,
+        require_location=bool(creator_surname),
+        name_token_sets=token_sets,
+    )
     if found:
         return found
 
-    found = _wikipedia_lead_image(queries, langs=("en", "fr"), allow_portrait=True, name_token_sets=token_sets)
+    # 2. Wikidata with creator context (only when creator surname appears in query)
+    wd_queries = [q for q in queries if creator_surname and creator_surname.casefold() in q.casefold()] or queries[:1]
+    found = _wikidata_image(wd_queries, langs=("en", "fr"), country=creator_surname, allow_portrait=True)
     if found:
         return found
 
-    commons_queries = [queries[-1], variants[0]]
-    return _commons_search_image(commons_queries, name_token_sets=token_sets, allow_portrait=True)
+    # 3. Wikimedia Commons with creator disambiguation
+    commons_queries = [f"{variants[0]} {creator_surname}".strip()] if creator_surname else [variants[0]]
+    found = _commons_search_image(commons_queries, name_token_sets=token_sets, allow_portrait=True)
+    if found:
+        return found
+
+    # 4. Graceful fallback: portrait of the creator (e.g. Vivaldi) rather than an unrelated homonym
+    if first_creator:
+        return person_image(first_creator)
+    return None
 
 
 def _wiki(query: str, *, commons: bool = False, article: bool = False, french: bool = False) -> list[dict]:
