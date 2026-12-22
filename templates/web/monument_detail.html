@@ -620,13 +620,11 @@ function openLightbox(src) {
         if (text) addPillToSearch(text);
     });
 
-    /* Keyboard support */
+    /* Keyboard support: Enter immediately launches manual search */
     manualInput.addEventListener('keydown', function(e) {
         if (e.key === 'Enter') {
             e.preventDefault();
-            var typed = manualInput.value.trim();
-            if (typed) addPillToSearch(typed);
-            else doManualSearch();
+            doManualSearch();
         }
         if (e.key === 'Backspace' && !manualInput.value) {
             var pills = searchWrap.querySelectorAll('.ann-search-pill');

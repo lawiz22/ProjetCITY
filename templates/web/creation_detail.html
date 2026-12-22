@@ -585,6 +585,9 @@
         });
     });
     document.getElementById('cr-manual-btn').addEventListener('click', doManual);
+    document.getElementById('cr-manual-input').addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') { e.preventDefault(); doManual(); }
+    });
     importBtn.addEventListener('click', function() {
         var imgs = Object.values(selected);
         if (!imgs.length) return;

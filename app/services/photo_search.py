@@ -1286,4 +1286,73 @@ def search_entity_gallery(
             })
             if len(deduped) >= limit:
                 return deduped
+
+    if len(deduped) < 3:
+        # Automatic FR->EN & proper-noun relaxation for obscure/French-titled subjects (e.g. "Palais du Shehu de Bama")
+        _fr_en_map = {
+            "palais": "palace", "chateau": "castle", "eglise": "church", "cathedrale": "cathedral",
+            "basilique": "basilica", "pont": "bridge", "gare": "station", "musee": "museum",
+            "tour": "tower", "theatre": "theater", "mairie": "city hall", "capitole": "capitol",
+            "forteresse": "fortress", "citadelle": "citadel", "monastere": "monastery", "abbaye": "abbey",
+        }
+        relaxed_tokens = [
+            _fr_en_map.get(t, t)
+            for t in _slugify(primary).split("-")
+            if t and t not in _STOPWORDS
+        ]
+        fallback_terms: list[str] = []
+        if relaxed_tokens:
+            translated = " ".join(relaxed_tokens)
+            if translated.casefold() != primary.casefold():
+                fallback_terms.append(translated)
+            proper_only = " ".join(t for t in relaxed_tokens if t not in _fr_en_map.values())
+            if proper_only and proper_only.casefold() not in (primary.casefold(), translated.casefold()):
+                fallback_terms.append(proper_only)
+            if context and proper_only:
+                fallback_terms.append(f"{proper_only} {context}")
+        for fterm in fallback_terms[:3]:
+            if len(deduped) >= limit:
+                break
+            extra_batches = []
+            try:
+                extra_batches.append(_wiki(fterm, french=False))
+            except Exception:
+                pass
+            try:
+                extra_batches.append(_wiki(fterm, commons=True))
+            except Exception:
+                pass
+            for batch in extra_batches:
+                for item in batch:
+                    url = item.get("url") or ""
+                    if not url:
+                        continue
+                    fn = unquote(urlsplit(url).path.rsplit("/", 1)[-1])
+                    if not _is_valid_photo(url, fn, width=item.get("width"), height=item.get("height"),
+                                           allow_portrait=allow_portrait):
+                        continue
+                    parts = urlsplit(url)
+                    key = unquote(parts.path).replace(" ", "_") if parts.hostname == "upload.wikimedia.org" else url
+                    if key in seen_keys:
+                        continue
+                    seen_keys.add(key)
+                    src_page = item.get("source_page") or ""
+                    src_host = (urlsplit(src_page).hostname or "").lower()
+                    source_label = "Wikimedia Commons" if "commons.wikimedia.org" in src_host else (
+                        "Wikipedia EN" if "en.wikipedia.org" in src_host else "Wikimedia"
+                    )
+                    clean_title = re.sub(r"^File:", "", item.get("title") or "").replace("_", " ").strip()
+                    clean_title = re.sub(r"\.(?:jpe?g|png|webp)$", "", clean_title, flags=re.IGNORECASE).strip()
+                    deduped.append({
+                        "url": url,
+                        "thumb_url": item.get("thumb_url") or item.get("thumb") or url,
+                        "title": item.get("title") or "",
+                        "description": f"{clean_title} · {source_label}" if clean_title else source_label,
+                        "source_label": source_label,
+                        "width": item.get("width") or 0,
+                        "height": item.get("height") or 0,
+                        "source_page": src_page,
+                    })
+                    if len(deduped) >= limit:
+                        return deduped
     return deduped

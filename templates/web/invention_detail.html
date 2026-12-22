@@ -456,6 +456,9 @@
         });
     });
     document.getElementById('inv-manual-btn').addEventListener('click', doManual);
+    document.getElementById('inv-manual-input').addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') { e.preventDefault(); doManual(); }
+    });
     importBtn.addEventListener('click', function() {
         var imgs = Object.values(selected);
         if (!imgs.length) return;

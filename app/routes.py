@@ -9953,7 +9953,7 @@ def monument_photo_search(monument_slug: str) -> Response:
     images = search_entity_gallery(
         monument_name,
         context=city_name,
-        allow_portrait=False,
+        allow_portrait=True,
         lang=request.args.get("lang", "auto"),
         limit=40,
     )
@@ -9968,7 +9968,7 @@ def monument_photo_manual_search(monument_slug: str) -> Response:
     query = request.args.get("q", "").strip()
     if not query:
         return jsonify({"images": []})
-    return jsonify({"images": search_entity_gallery("", query=query, allow_portrait=False, lang=request.args.get("lang", "auto"), limit=40)})
+    return jsonify({"images": search_entity_gallery("", query=query, allow_portrait=True, lang=request.args.get("lang", "auto"), limit=40)})
 
 
 @web.route("/monuments/<monument_slug>/photos/import-web", methods=["POST"])
