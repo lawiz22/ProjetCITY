@@ -2791,6 +2791,43 @@ def _carto_api_key() -> str:
     return saved or current_app.config.get("CARTO_API_KEY", "")
 
 
+_OHM_STYLE_URLS = {
+    "ohm-main": "https://www.openhistoricalmap.org/map-styles/main/main.json",
+    "ohm-woodblock": "https://www.openhistoricalmap.org/map-styles/woodblock/woodblock.json",
+    "ohm-japanese": "https://www.openhistoricalmap.org/map-styles/japanese_scroll/japanese_scroll.json",
+    "ohm-railway": "https://www.openhistoricalmap.org/map-styles/railway/railway.json",
+}
+_OHM_STYLE_CACHE: dict[str, tuple[float, bytes]] = {}
+
+
+@web.route("/map/ohm-style/<style_key>")
+def map_ohm_style_proxy(style_key: str):
+    """Cached server-side proxy for OpenHistoricalMap style JSONs (avoids browser HTTP/2 stalls)."""
+    import time
+    import urllib.request
+    from flask import Response
+
+    url = _OHM_STYLE_URLS.get(style_key)
+    if not url:
+        return jsonify({"error": "Unknown OHM style"}), 404
+
+    now = time.monotonic()
+    cached = _OHM_STYLE_CACHE.get(style_key)
+    if cached and (now - cached[0]) < 3600:
+        return Response(cached[1], mimetype="application/json", headers={"Cache-Control": "public, max-age=3600"})
+
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "CentralCityScrutinizer/1.0"})
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            raw = resp.read()
+        _OHM_STYLE_CACHE[style_key] = (now, raw)
+        return Response(raw, mimetype="application/json", headers={"Cache-Control": "public, max-age=3600"})
+    except Exception as exc:
+        if cached:
+            return Response(cached[1], mimetype="application/json")
+        return jsonify({"error": str(exc)}), 502
+
+
 @web.route("/map/data")
 def city_map_data():
     service = AnalyticsService()

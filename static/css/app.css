@@ -4423,6 +4423,12 @@ body.geo-detail .city-sticky-nav .global-panels-toggle {
     white-space: nowrap;
 }
 
+.map-tt-controls .tt-nav-btn,
+.map-tt-controls .map-tt-play,
+.map-tt-controls .map-tt-speed {
+    width: auto !important;
+}
+
 /* ── Time-travel controls ─────────────────────────────────── */
 .map-tt-controls {
     display: flex;
