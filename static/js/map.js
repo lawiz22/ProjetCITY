@@ -305,34 +305,48 @@
         var currentMaplibreMap = null;
         var ohmMapReady = false;
 
-        /* Convert a YYYY-MM-DD string to a decimal year (e.g. 1914.0) */
+        /* Parse date string (including negative BC years like "-2560-07-01" and years 0-99) to decimal year */
         function dateToDecimalYear(dateStr) {
-            var parts = dateStr.split('-');
-            var y = parseInt(parts[0], 10);
-            var m = parseInt(parts[1] || '1', 10) - 1;
-            var d = parseInt(parts[2] || '1', 10);
-            var dt = new Date(y, m, d);
-            var yearStart = new Date(y, 0, 1);
-            var yearEnd   = new Date(y + 1, 0, 1);
-            return y + (dt - yearStart) / (yearEnd - yearStart);
+            if (typeof dateStr === 'number') return dateStr + 0.5;
+            var m = String(dateStr || '').match(/^(-?\d+)(?:-(\d+)(?:-(\d+))?)?$/);
+            if (!m) return 2020.5;
+            var y = parseInt(m[1], 10);
+            var mo = m[2] ? parseInt(m[2], 10) : 7;
+            var d = m[3] ? parseInt(m[3], 10) : 1;
+            return y + ((mo - 1) * 30.4375 + (d - 1)) / 365.25;
         }
 
-        /* Store original (base) filters per layer id so they can be restored */
-        var _ohmBaseFilters = {};
+        /* Cache dated OHM layers + original filters once per style load (avoids costly getStyle() on every tick) */
+        var _ohmDatedLayers = null;
         var _ohmLastAppliedDate = null;
         var _ohmFilterTimer = null;
 
-        /* Apply date filter ONLY to dated OHM vector layers (skip base land/ocean/ne/raster). */
-        function applyOhmDateFilter(glMap, dateStr) {
+        function cacheOhmDatedLayers(glMap) {
+            _ohmDatedLayers = [];
             if (!glMap || !glMap.getStyle) return;
-            if (_ohmLastAppliedDate === dateStr) return;
             var style;
             try { style = glMap.getStyle(); } catch(e) { return; }
             if (!style || !style.layers) return;
-            _ohmLastAppliedDate = dateStr;
-            var decYear = dateToDecimalYear(dateStr);
+            style.layers.forEach(function(layer) {
+                if (layer.type === 'background' || layer.type === 'raster' || layer.type === 'hillshade' || !layer.source) return;
+                if (layer.source !== 'ohm' && layer.source !== 'osm') return;
+                _ohmDatedLayers.push({
+                    id: layer.id,
+                    base: layer.filter ? JSON.parse(JSON.stringify(layer.filter)) : null
+                });
+            });
+        }
 
-            /* Date constraint using expression syntax */
+        /* Apply date filter ONLY to cached dated OHM vector layers */
+        function applyOhmDateFilter(glMap, dateStr) {
+            if (!glMap) return;
+            if (_ohmLastAppliedDate === dateStr) return;
+            if (!_ohmDatedLayers) cacheOhmDatedLayers(glMap);
+            if (!_ohmDatedLayers || !_ohmDatedLayers.length) return;
+            var decYear = dateToDecimalYear(dateStr);
+            if (isNaN(decYear)) return;
+            _ohmLastAppliedDate = dateStr;
+
             var startOk = ['any',
                 ['!', ['has', 'start_decdate']],
                 ['<=', ['get', 'start_decdate'], decYear]
@@ -342,41 +356,31 @@
                 ['>=', ['get', 'end_decdate'], decYear]
             ];
 
-            style.layers.forEach(function(layer) {
-                if (layer.type === 'background' || layer.type === 'raster' || layer.type === 'hillshade' || !layer.source) return;
-                /* Only OHM's historical vector source carries start_decdate / end_decdate */
-                if (layer.source !== 'ohm' && layer.source !== 'osm') return;
-
-                /* Capture original filter on first encounter */
-                if (!(layer.id in _ohmBaseFilters)) {
-                    _ohmBaseFilters[layer.id] = layer.filter ? JSON.parse(JSON.stringify(layer.filter)) : null;
-                }
-                var base = _ohmBaseFilters[layer.id];
-                var combined = base ? ['all', base, startOk, endOk] : ['all', startOk, endOk];
-
-                try { glMap.setFilter(layer.id, combined); } catch(e) {
-                    // Ignore layers that don't support filters
-                }
-            });
+            for (var i = 0; i < _ohmDatedLayers.length; i++) {
+                var entry = _ohmDatedLayers[i];
+                var combined = entry.base ? ['all', entry.base, startOk, endOk] : ['all', startOk, endOk];
+                try { glMap.setFilter(entry.id, combined); } catch(e) {}
+            }
         }
 
-        function attachOhmStyleReady(glMap) {
+        function attachOhmStyleReady(glMap, waitForStyleChange) {
             ohmMapReady = false;
-            _ohmBaseFilters = {};
+            _ohmDatedLayers = null;
             _ohmLastAppliedDate = null;
 
             function onOhmStyleReady() {
                 if (glMap !== currentMaplibreMap || ohmMapReady) return;
                 ohmMapReady = true;
+                cacheOhmDatedLayers(glMap);
                 applyOhmDateFilter(glMap, currentOhmDate);
                 try { glMap.resize(); } catch(e) {}
             }
 
-            if (glMap.isStyleLoaded && glMap.isStyleLoaded()) {
+            if (!waitForStyleChange && glMap.isStyleLoaded && glMap.isStyleLoaded()) {
                 onOhmStyleReady();
             } else {
                 glMap.once('style.load', onOhmStyleReady);
-                glMap.once('load', onOhmStyleReady);
+                if (!waitForStyleChange) glMap.once('load', onOhmStyleReady);
             }
         }
 
@@ -388,7 +392,7 @@
             /* Fast path: switching OHM sub-styles reuses the existing WebGL map (avoids AbortError + full reload) */
             if (provider.maplibre && currentTileKey === 'ohm-historical' && currentMaplibreMap) {
                 var nextStyle = OHM_STYLES[currentOhmStyleKey] || OHM_STYLES['ohm-main'];
-                attachOhmStyleReady(currentMaplibreMap);
+                attachOhmStyleReady(currentMaplibreMap, true);
                 try { currentMaplibreMap.setStyle(nextStyle.style); } catch(e) {}
                 if (ctrls.status) ctrls.status.textContent = 'Fond de carte: ' + provider.label;
                 return;
@@ -399,7 +403,7 @@
             }
             currentMaplibreMap = null;
             ohmMapReady = false;
-            _ohmBaseFilters = {};   /* reset base filters for new style */
+            _ohmDatedLayers = null;
             _ohmLastAppliedDate = null;
 
             if (provider.maplibre && typeof L.maplibreGL === 'function') {
@@ -411,7 +415,7 @@
                 }).addTo(map);
                 var glMap = currentTileLayer.getMaplibreMap();
                 currentMaplibreMap = glMap;
-                attachOhmStyleReady(glMap);
+                attachOhmStyleReady(glMap, false);
             } else if (provider.url) {
                 currentTileLayer = L.tileLayer(provider.url, provider.options).addTo(map);
             }
@@ -421,17 +425,22 @@
             if (ctrls.status) ctrls.status.textContent = 'Fond de carte: ' + provider.label;
         }
 
-        var currentOhmDate = '2020-01-01';
+        var currentOhmDate = '2020-07-01';
 
-        function updateOhmDate(year) {
-            currentOhmDate = year + '-01-01';
+        function updateOhmDate(year, immediate) {
+            if (year === null || year === undefined || isNaN(year)) return;
+            currentOhmDate = year + '-07-01';
             if (currentTileKey === 'ohm-historical' && currentMaplibreMap && ohmMapReady) {
                 clearTimeout(_ohmFilterTimer);
-                _ohmFilterTimer = setTimeout(function() {
-                    if (currentMaplibreMap && ohmMapReady) {
-                        applyOhmDateFilter(currentMaplibreMap, currentOhmDate);
-                    }
-                }, 120);
+                if (immediate) {
+                    applyOhmDateFilter(currentMaplibreMap, currentOhmDate);
+                } else {
+                    _ohmFilterTimer = setTimeout(function() {
+                        if (currentMaplibreMap && ohmMapReady) {
+                            applyOhmDateFilter(currentMaplibreMap, currentOhmDate);
+                        }
+                    }, 220);
+                }
             }
         }
 
@@ -2258,6 +2267,11 @@
                 var idx = Number(mtSlider.value);
                 var year = mtTimeline[idx];
                 renderMonumentTravelYear(year);
+            });
+            mtSlider.addEventListener('change', function () {
+                if (!mtData || !mtTimeline.length) return;
+                var idx = Number(mtSlider.value);
+                updateOhmDate(mtTimeline[idx], true);
             });
         }
 
