@@ -3185,6 +3185,126 @@ def map_monument_time_travel_data():
         if photo:
             monuments[slug]["primary_photo"] = photo
 
+    # ── 3b. Load persons with birth_year & city coordinates ──
+    from .services.person_service import CATEGORY_EMOJIS as PER_EMOJIS, CATEGORY_LABELS as PER_LABELS, get_person_primary_photo
+    from .services.invention_service import CATEGORY_EMOJIS as INV_EMOJIS, CATEGORY_LABELS as INV_LABELS, get_invention_primary_photo
+    from .services.creation_service import CATEGORY_EMOJIS as CR_EMOJIS, CATEGORY_LABELS as CR_LABELS, get_creation_primary_photo
+
+    persons: dict[str, dict] = {}
+    per_rows = conn.execute(
+        """SELECT DISTINCT ON (p.person_id)
+                  p.person_id, p.person_name, p.person_slug,
+                  p.birth_year, p.death_year, p.person_category, p.person_level, p.summary,
+                  dc.city_name, dc.latitude, dc.longitude
+           FROM dim_person p
+           LEFT JOIN dim_person_location pl ON pl.person_id = p.person_id
+           LEFT JOIN dim_city dc ON dc.city_id = pl.city_id
+           WHERE p.birth_year IS NOT NULL
+           ORDER BY p.person_id, (dc.latitude IS NULL), pl.person_location_id"""
+    ).fetchall()
+    for r in per_rows:
+        by = int(r["birth_year"])
+        dy = int(r["death_year"]) if r["death_year"] else None
+        year_set.add(by)
+        if dy:
+            year_set.add(dy)
+        slug = r["person_slug"]
+        cat = r["person_category"] or "autre"
+        persons[slug] = {
+            "kind": "person",
+            "name": r["person_name"],
+            "slug": slug,
+            "year": by,
+            "end_year": dy,
+            "lat": float(r["latitude"]) if r["latitude"] is not None else None,
+            "lng": float(r["longitude"]) if r["longitude"] is not None else None,
+            "category": cat,
+            "category_label": PER_LABELS.get(cat, cat),
+            "category_emoji": PER_EMOJIS.get(cat, "🧑"),
+            "level": r["person_level"] or 2,
+            "summary": (r["summary"] or "")[:300],
+            "subtitle": f"{by}–{dy}" if dy else f"né en {by}",
+            "city_name": r["city_name"] or "",
+            "primary_photo": get_person_primary_photo(conn, slug),
+            "detail_url": f"/persons/{slug}",
+        }
+
+    # ── 3c. Load inventions with invention_year & city coordinates ──
+    inventions: dict[str, dict] = {}
+    inv_rows = conn.execute(
+        """SELECT DISTINCT ON (i.invention_id)
+                  i.invention_id, i.invention_name, i.invention_slug,
+                  i.invention_year, i.invention_category, i.invention_level,
+                  i.inventor_text, i.summary,
+                  dc.city_name, dc.latitude, dc.longitude
+           FROM dim_invention i
+           LEFT JOIN dim_invention_location il ON il.invention_id = i.invention_id
+           LEFT JOIN dim_city dc ON dc.city_id = il.city_id
+           WHERE i.invention_year IS NOT NULL
+           ORDER BY i.invention_id, (dc.latitude IS NULL), il.invention_location_id"""
+    ).fetchall()
+    for r in inv_rows:
+        iy = int(r["invention_year"])
+        year_set.add(iy)
+        slug = r["invention_slug"]
+        cat = r["invention_category"] or "autre"
+        inventions[slug] = {
+            "kind": "invention",
+            "name": r["invention_name"],
+            "slug": slug,
+            "year": iy,
+            "end_year": None,
+            "lat": float(r["latitude"]) if r["latitude"] is not None else None,
+            "lng": float(r["longitude"]) if r["longitude"] is not None else None,
+            "category": cat,
+            "category_label": INV_LABELS.get(cat, cat),
+            "category_emoji": INV_EMOJIS.get(cat, "💡"),
+            "level": r["invention_level"] or 2,
+            "summary": (r["summary"] or "")[:300],
+            "subtitle": r["inventor_text"] or "",
+            "city_name": r["city_name"] or "",
+            "primary_photo": get_invention_primary_photo(conn, slug),
+            "detail_url": f"/inventions/{slug}",
+        }
+
+    # ── 3d. Load creations with creation_year & city coordinates ──
+    creations: dict[str, dict] = {}
+    cr_rows = conn.execute(
+        """SELECT DISTINCT ON (c.creation_id)
+                  c.creation_id, c.creation_name, c.creation_slug,
+                  c.creation_year, c.creation_end_year, c.creation_category, c.creation_level,
+                  c.creator_text, c.summary,
+                  dc.city_name, dc.latitude, dc.longitude
+           FROM dim_creation c
+           LEFT JOIN dim_creation_location cl ON cl.creation_id = c.creation_id
+           LEFT JOIN dim_city dc ON dc.city_id = cl.city_id
+           WHERE c.creation_year IS NOT NULL
+           ORDER BY c.creation_id, (dc.latitude IS NULL), cl.creation_location_id"""
+    ).fetchall()
+    for r in cr_rows:
+        cy = int(r["creation_year"])
+        year_set.add(cy)
+        slug = r["creation_slug"]
+        cat = r["creation_category"] or "autre"
+        creations[slug] = {
+            "kind": "creation",
+            "name": r["creation_name"],
+            "slug": slug,
+            "year": cy,
+            "end_year": None,
+            "lat": float(r["latitude"]) if r["latitude"] is not None else None,
+            "lng": float(r["longitude"]) if r["longitude"] is not None else None,
+            "category": cat,
+            "category_label": CR_LABELS.get(cat, cat),
+            "category_emoji": CR_EMOJIS.get(cat, "🎨"),
+            "level": r["creation_level"] or 2,
+            "summary": (r["summary"] or "")[:300],
+            "subtitle": r["creator_text"] or "",
+            "city_name": r["city_name"] or "",
+            "primary_photo": get_creation_primary_photo(conn, slug),
+            "detail_url": f"/creations/{slug}",
+        }
+
     # ── 4. Build continuous year range ──
     if year_set:
         all_years = list(range(min(year_set), max(year_set) + 1))
@@ -3194,6 +3314,9 @@ def map_monument_time_travel_data():
     return jsonify({
         "years": all_years,
         "monuments": monuments,
+        "persons": persons,
+        "inventions": inventions,
+        "creations": creations,
     })
 
 

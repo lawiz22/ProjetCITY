@@ -464,6 +464,28 @@
             }
         });
 
+        /* Map Frame Height slider (resize the map container independently of map zoom) */
+        var frameSlider = document.getElementById('map-frame-height-slider');
+        var frameValEl  = document.getElementById('map-frame-height-value');
+        if (frameSlider) {
+            function applyFrameHeight(px) {
+                var h = Math.max(300, Math.min(900, parseInt(px, 10) || 560));
+                container.style.height = h + 'px';
+                container.style.minHeight = h + 'px';
+                if (frameValEl) frameValEl.textContent = h + 'px';
+                setTimeout(function () { map.invalidateSize(); }, 20);
+            }
+            var savedFrameH = localStorage.getItem('ccs-map-frame-height');
+            if (savedFrameH) {
+                frameSlider.value = savedFrameH;
+                applyFrameHeight(savedFrameH);
+            }
+            frameSlider.addEventListener('input', function () {
+                applyFrameHeight(this.value);
+                localStorage.setItem('ccs-map-frame-height', this.value);
+            });
+        }
+
         /* Tile select change handler */
         if (tileSelect) {
             tileSelect.addEventListener('change', function () {
@@ -1765,76 +1787,209 @@
             render();
         }
 
+        var mtShowMonuments  = document.getElementById('mt-show-monuments');
+        var mtShowPersons    = document.getElementById('mt-show-persons');
+        var mtShowInventions = document.getElementById('mt-show-inventions');
+        var mtShowCreations  = document.getElementById('mt-show-creations');
+        var mtActiveItemsByKey = {};
+
+        [mtShowMonuments, mtShowPersons, mtShowInventions, mtShowCreations].forEach(function (cb) {
+            if (!cb) return;
+            cb.addEventListener('change', function () {
+                if (!mtData || !mtActive || !mtSlider) return;
+                var y = mtData.years[Number(mtSlider.value)];
+                if (y !== undefined) renderMonumentTravelYear(y);
+            });
+        });
+
         function renderMonumentTravelYear(year) {
             if (!mtData) return;
             mtMarkerLayer.clearLayers();
             updateOhmDate(year);
 
-            var monuments = mtData.monuments;
-            var slugs = Object.keys(monuments);
-            var activeMonuments = [];
+            var activeItems = [];
+            mtActiveItemsByKey = {};
+            var counts = { monument: 0, person: 0, invention: 0, creation: 0 };
 
-            /* Cumulative: monument visible if construction_year <= year AND (no demolition or demolition_year > year) */
-            slugs.forEach(function (slug) {
-                var mon = monuments[slug];
-                if (mon.construction_year <= year) {
-                    if (!mon.demolition_year || mon.demolition_year > year) {
-                        activeMonuments.push({ slug: slug, mon: mon });
+            /* 1. Monuments (construction_year <= year < demolition_year) */
+            if (!mtShowMonuments || mtShowMonuments.checked) {
+                var monuments = mtData.monuments || {};
+                Object.keys(monuments).forEach(function (slug) {
+                    var mon = monuments[slug];
+                    if (mon.construction_year <= year && (!mon.demolition_year || mon.demolition_year > year)) {
+                        var locNames = (mon.locations || []).map(function (l) { return l.city_name || l.region; }).filter(Boolean);
+                        var entry = {
+                            key: 'monument:' + slug,
+                            kind: 'monument',
+                            slug: slug,
+                            name: mon.name,
+                            year: mon.construction_year,
+                            end_year: mon.demolition_year,
+                            lat: mon.lat,
+                            lng: mon.lng,
+                            color: mtCatColors[mon.category] || '#27ae60',
+                            emoji: mon.category_emoji || '🏛️',
+                            category_label: mon.category_label || 'Monument',
+                            level: mon.level,
+                            subtitle: mon.architect || '',
+                            location: locNames.join(', '),
+                            summary: mon.summary || '',
+                            primary_photo: mon.primary_photo || null,
+                            detail_url: '/monuments/' + slug,
+                            raw_mon: mon
+                        };
+                        activeItems.push(entry);
+                        mtActiveItemsByKey[entry.key] = entry;
+                        counts.monument++;
                     }
-                }
-            });
+                });
+            }
+
+            /* 2. Personnages (birth_year <= year <= death_year or alive) */
+            if (!mtShowPersons || mtShowPersons.checked) {
+                var persons = mtData.persons || {};
+                Object.keys(persons).forEach(function (slug) {
+                    var p = persons[slug];
+                    if (p.year <= year && (!p.end_year || p.end_year >= year)) {
+                        var entry = {
+                            key: 'person:' + slug,
+                            kind: 'person',
+                            slug: slug,
+                            name: p.name,
+                            year: p.year,
+                            end_year: p.end_year,
+                            lat: p.lat,
+                            lng: p.lng,
+                            color: '#8e44ad',
+                            emoji: p.category_emoji || '🧑',
+                            category_label: 'Personnage · ' + (p.category_label || ''),
+                            level: p.level,
+                            subtitle: p.subtitle || '',
+                            location: p.city_name || '',
+                            summary: p.summary || '',
+                            primary_photo: p.primary_photo || null,
+                            detail_url: p.detail_url || ('/persons/' + slug)
+                        };
+                        activeItems.push(entry);
+                        mtActiveItemsByKey[entry.key] = entry;
+                        counts.person++;
+                    }
+                });
+            }
+
+            /* 3. Inventions (cumulative: invention_year <= year) */
+            if (!mtShowInventions || mtShowInventions.checked) {
+                var inventions = mtData.inventions || {};
+                Object.keys(inventions).forEach(function (slug) {
+                    var inv = inventions[slug];
+                    if (inv.year <= year) {
+                        var entry = {
+                            key: 'invention:' + slug,
+                            kind: 'invention',
+                            slug: slug,
+                            name: inv.name,
+                            year: inv.year,
+                            end_year: null,
+                            lat: inv.lat,
+                            lng: inv.lng,
+                            color: '#d97706',
+                            emoji: inv.category_emoji || '💡',
+                            category_label: 'Invention · ' + (inv.category_label || ''),
+                            level: inv.level,
+                            subtitle: inv.subtitle || '',
+                            location: inv.city_name || '',
+                            summary: inv.summary || '',
+                            primary_photo: inv.primary_photo || null,
+                            detail_url: inv.detail_url || ('/inventions/' + slug)
+                        };
+                        activeItems.push(entry);
+                        mtActiveItemsByKey[entry.key] = entry;
+                        counts.invention++;
+                    }
+                });
+            }
+
+            /* 4. Créations (cumulative: creation_year <= year) */
+            if (!mtShowCreations || mtShowCreations.checked) {
+                var creations = mtData.creations || {};
+                Object.keys(creations).forEach(function (slug) {
+                    var cr = creations[slug];
+                    if (cr.year <= year) {
+                        var entry = {
+                            key: 'creation:' + slug,
+                            kind: 'creation',
+                            slug: slug,
+                            name: cr.name,
+                            year: cr.year,
+                            end_year: null,
+                            lat: cr.lat,
+                            lng: cr.lng,
+                            color: '#9333ea',
+                            emoji: cr.category_emoji || '🎨',
+                            category_label: 'Création · ' + (cr.category_label || ''),
+                            level: cr.level,
+                            subtitle: cr.subtitle || '',
+                            location: cr.city_name || '',
+                            summary: cr.summary || '',
+                            primary_photo: cr.primary_photo || null,
+                            detail_url: cr.detail_url || ('/creations/' + slug)
+                        };
+                        activeItems.push(entry);
+                        mtActiveItemsByKey[entry.key] = entry;
+                        counts.creation++;
+                    }
+                });
+            }
 
             var markerBounds = [];
-
-            activeMonuments.forEach(function (item) {
-                var mon = item.mon;
-                var lat = mon.lat;
-                var lng = mon.lng;
-
-                /* Fallback: use first location with city coords if monument has no direct coords */
-                if (!lat || !lng) return;
-
-                var catColor = mtCatColors[mon.category] || '#95a5a6';
-                var m = L.circleMarker([lat, lng], {
-                    radius: mon.level === 1 ? 9 : 6,
+            activeItems.forEach(function (entry) {
+                if (!entry.lat || !entry.lng) return;
+                var m = L.circleMarker([entry.lat, entry.lng], {
+                    radius: entry.level === 1 ? 9 : 6,
                     color: '#fff',
-                    fillColor: catColor,
+                    fillColor: entry.color,
                     fillOpacity: 0.9,
                     weight: 2
                 });
                 m.bindPopup(
                     '<div class="map-popup">' +
-                    '<h3>' + mon.category_emoji + ' ' + mon.name + '</h3>' +
-                    '<p>' + mon.category_label + ' · ' + mon.construction_year +
-                    (mon.demolition_year ? ' – ' + mon.demolition_year : '') + '</p>' +
-                    (mon.architect ? '<p>🏗️ ' + mon.architect + '</p>' : '') +
-                    (mon.summary ? '<p style="font-size:.85em;opacity:.8;">' + mon.summary.substring(0, 150) + '…</p>' : '') +
-                    '<a href="/monuments/' + item.slug + '" target="_blank">Voir le monument</a>' +
+                    '<h3>' + entry.emoji + ' ' + entry.name + '</h3>' +
+                    '<p>' + entry.category_label + ' · ' + entry.year +
+                    (entry.end_year ? ' – ' + entry.end_year : '') + '</p>' +
+                    (entry.subtitle ? '<p>' + entry.subtitle + '</p>' : '') +
+                    (entry.summary ? '<p style="font-size:.85em;opacity:.8;">' + entry.summary.substring(0, 150) + '…</p>' : '') +
+                    '<a href="' + entry.detail_url + '" target="_blank" rel="noopener">Voir la fiche ↗</a>' +
                     '</div>'
                 );
                 m.on('click', function () {
-                    mtSelectedSlug = item.slug;
-                    updateMTDetailCard(item);
-                    highlightMTListItem(item.slug);
+                    mtSelectedSlug = entry.key;
+                    updateMTDetailCard(entry);
+                    highlightMTListItem(entry.key);
                 });
                 m.addTo(mtMarkerLayer);
-                markerBounds.push([lat, lng]);
+                markerBounds.push([entry.lat, entry.lng]);
             });
 
+            var summaryParts = [];
+            if (counts.monument) summaryParts.push('🏛️ ' + counts.monument);
+            if (counts.person) summaryParts.push('🧑 ' + counts.person);
+            if (counts.invention) summaryParts.push('💡 ' + counts.invention);
+            if (counts.creation) summaryParts.push('🎨 ' + counts.creation);
+
             if (mtYearDisplay) mtYearDisplay.textContent = year;
-            if (mtMonumentCount) mtMonumentCount.textContent = activeMonuments.length + ' monument' + (activeMonuments.length !== 1 ? 's' : '');
+            if (mtMonumentCount) mtMonumentCount.textContent = summaryParts.join(' · ') || '0 élément';
             if (ctrls.summary) {
-                ctrls.summary.textContent = activeMonuments.length + ' monument(s) en ' + year + '. Couche active\u00a0: Monuments dans le temps.';
+                ctrls.summary.textContent = activeItems.length + ' élément(s) en ' + year + (summaryParts.length ? ' (' + summaryParts.join(', ') + ')' : '') + '.';
             }
             if (ctrls.visibleCount) {
-                ctrls.visibleCount.textContent = activeMonuments.length + ' monuments';
+                ctrls.visibleCount.textContent = activeItems.length + ' éléments';
             }
             var mtBlock1Count = document.getElementById('mt-block1-count');
             if (mtBlock1Count) {
-                mtBlock1Count.textContent = '— ' + activeMonuments.length + ' en ' + year;
+                mtBlock1Count.textContent = '— ' + activeItems.length + ' en ' + year;
             }
 
-            updateMTMonumentsList(activeMonuments, year);
+            updateMTMonumentsList(activeItems, year);
 
             var mtAutoZoom = document.getElementById('mt-autozoom');
             if (mtAutoZoom && mtAutoZoom.checked && markerBounds.length) {
@@ -1843,100 +1998,95 @@
             }
         }
 
-        function updateMTMonumentsList(activeMonuments, year) {
+        function updateMTMonumentsList(activeItems, year) {
             if (!mtDetailsRow) return;
-            mtDetailsRow.style.display = activeMonuments.length ? '' : 'none';
+            mtDetailsRow.style.display = activeItems.length ? '' : 'none';
 
             if (mtMonumentsList) {
                 var html = '';
-                activeMonuments.sort(function (a, b) {
-                    return a.mon.construction_year - b.mon.construction_year;
+                activeItems.sort(function (a, b) {
+                    return (b.year || 0) - (a.year || 0);
                 });
-                activeMonuments.forEach(function (item) {
-                    var mon = item.mon;
-                    var catColor = mtCatColors[mon.category] || '#95a5a6';
-                    var locNames = mon.locations.map(function (l) { return l.city_name || l.region; }).filter(Boolean);
-                    var isSelected = mtSelectedSlug === item.slug;
-                    html += '<div class="et-event-card' + (isSelected ? ' mt-card-selected' : '') + '" data-mt-slug="' + item.slug + '" style="cursor:pointer;">' +
+                activeItems.forEach(function (entry) {
+                    var isSelected = mtSelectedSlug === entry.key;
+                    html += '<div class="et-event-card' + (isSelected ? ' mt-card-selected' : '') + '" data-mt-slug="' + entry.key + '" style="cursor:pointer;">' +
                         '<div class="et-event-card-header">' +
-                        '<span class="et-event-dot" style="background:' + catColor + '"></span>' +
-                        '<strong><a href="/monuments/' + item.slug + '" target="_blank">' + mon.category_emoji + ' ' + mon.name + '</a></strong>' +
-                        '<span class="et-event-badge">' + mon.construction_year +
-                        (mon.demolition_year ? ' – ' + mon.demolition_year : '') + '</span>' +
+                        '<span class="et-event-dot" style="background:' + entry.color + '"></span>' +
+                        '<strong><a href="' + entry.detail_url + '" target="_blank" rel="noopener">' + entry.emoji + ' ' + entry.name + ' ↗</a></strong>' +
+                        '<span class="et-event-badge">' + entry.year +
+                        (entry.end_year ? ' – ' + entry.end_year : '') + '</span>' +
                         '</div>' +
                         '<div class="et-event-card-body">' +
                         '<div class="et-event-card-meta">' +
-                        '<span class="et-event-badge">' + mon.category_label + '</span>' +
-                        (mon.level === 1 ? ' <span class="et-event-badge et-event-badge-major">⭐ Majeur</span>' : '') +
-                        (locNames.length ? '<p class="et-event-locs">📍 ' + locNames.join(', ') + '</p>' : '') +
+                        '<span class="et-event-badge">' + entry.category_label + '</span>' +
+                        (entry.level === 1 ? ' <span class="et-event-badge et-event-badge-major">⭐ Majeur</span>' : '') +
+                        (entry.subtitle ? '<span style="font-size:.82em;opacity:.8;margin-left:.35rem;">' + entry.subtitle + '</span>' : '') +
+                        (entry.location ? '<p class="et-event-locs">📍 ' + entry.location + '</p>' : '') +
                         '</div>' +
                         '</div>' +
                         '</div>';
                 });
-                if (!activeMonuments.length) {
-                    html = '<p class="tt-no-data">Aucun monument visible pour cette année.</p>';
+                if (!activeItems.length) {
+                    html = '<p class="tt-no-data">Aucun élément visible pour cette année.</p>';
                 }
                 mtMonumentsList.innerHTML = html;
 
-                /* Bind click on list items */
                 mtMonumentsList.querySelectorAll('.et-event-card[data-mt-slug]').forEach(function (card) {
                     card.addEventListener('click', function (e) {
                         if (e.target.tagName === 'A') return;
-                        var slug = card.getAttribute('data-mt-slug');
-                        mtSelectedSlug = slug;
-                        var mon = mtData.monuments[slug];
-                        if (mon) {
-                            updateMTDetailCard({ slug: slug, mon: mon });
-                            highlightMTListItem(slug);
+                        var key = card.getAttribute('data-mt-slug');
+                        mtSelectedSlug = key;
+                        var entry = mtActiveItemsByKey[key];
+                        if (entry) {
+                            updateMTDetailCard(entry);
+                            highlightMTListItem(key);
                         }
                     });
                 });
             }
 
-            /* Keep detail card if previously selected monument is still visible */
-            if (mtSelectedSlug && mtData && mtData.monuments[mtSelectedSlug]) {
-                var mon = mtData.monuments[mtSelectedSlug];
-                var stillVisible = mon.construction_year <= year && (!mon.demolition_year || mon.demolition_year > year);
-                if (stillVisible) {
-                    updateMTDetailCard({ slug: mtSelectedSlug, mon: mon });
-                } else {
-                    mtSelectedSlug = null;
-                    if (mtDetailCard) mtDetailCard.innerHTML = '<p class="tt-no-data">Cliquez sur un monument pour voir ses détails.</p>';
-                }
+            if (mtSelectedSlug && mtActiveItemsByKey[mtSelectedSlug]) {
+                updateMTDetailCard(mtActiveItemsByKey[mtSelectedSlug]);
+            } else if (mtSelectedSlug) {
+                mtSelectedSlug = null;
+                if (mtDetailCard) mtDetailCard.innerHTML = '<p class="tt-no-data">Cliquez sur un élément pour voir ses détails.</p>';
             }
         }
 
-        function updateMTDetailCard(item) {
+        function updateMTDetailCard(entry) {
             if (!mtDetailCard) return;
-            var mon = item.mon;
-            var catColor = mtCatColors[mon.category] || '#95a5a6';
-            var locNames = mon.locations.map(function (l) { return l.city_name || l.region; }).filter(Boolean);
             var photoHtml = '';
-            if (mon.primary_photo) {
-                photoHtml = '<img class="et-card-thumb" src="/static/' + mon.primary_photo + '" alt="" style="max-width:100%;border-radius:6px;margin-bottom:8px;">';
+            if (entry.primary_photo) {
+                photoHtml = '<img class="et-card-thumb" src="/static/' + entry.primary_photo + '" alt="" style="max-width:100%;max-height:220px;object-fit:cover;border-radius:6px;margin-bottom:8px;">';
+            }
+            var extraRows = '';
+            if (entry.raw_mon) {
+                var mon = entry.raw_mon;
+                if (mon.architect) extraRows += '<tr><td style="opacity:.6;">Architecte</td><td>' + mon.architect + '</td></tr>';
+                if (mon.architectural_style) extraRows += '<tr><td style="opacity:.6;">Style</td><td>' + mon.architectural_style + '</td></tr>';
+                if (mon.height_meters) extraRows += '<tr><td style="opacity:.6;">Hauteur</td><td>' + mon.height_meters + ' m</td></tr>';
+                if (mon.floors) extraRows += '<tr><td style="opacity:.6;">Étages</td><td>' + mon.floors + '</td></tr>';
+            } else if (entry.subtitle) {
+                extraRows += '<tr><td style="opacity:.6;">Créateur / Dates</td><td>' + entry.subtitle + '</td></tr>';
             }
             var html = '<div class="et-event-card">' +
                 '<div class="et-event-card-header">' +
-                '<span class="et-event-dot" style="background:' + catColor + '"></span>' +
-                '<strong><a href="/monuments/' + item.slug + '" target="_blank">' + mon.category_emoji + ' ' + mon.name + '</a></strong>' +
+                '<span class="et-event-dot" style="background:' + entry.color + '"></span>' +
+                '<strong><a href="' + entry.detail_url + '" target="_blank" rel="noopener">' + entry.emoji + ' ' + entry.name + ' ↗</a></strong>' +
                 '</div>' +
                 photoHtml +
                 '<div class="et-event-card-body">' +
                 '<div class="et-event-card-meta">' +
-                '<span class="et-event-badge">' + mon.category_label + '</span>' +
-                (mon.level === 1 ? ' <span class="et-event-badge et-event-badge-major">⭐ Majeur</span>' : '') +
+                '<span class="et-event-badge">' + entry.category_label + '</span>' +
+                (entry.level === 1 ? ' <span class="et-event-badge et-event-badge-major">⭐ Majeur</span>' : '') +
                 '</div>' +
                 '</div>' +
                 '<table class="mt-detail-table" style="width:100%;font-size:.85em;margin-top:6px;">' +
-                '<tr><td style="opacity:.6;">Construction</td><td>' + mon.construction_year + '</td></tr>' +
-                (mon.demolition_year ? '<tr><td style="opacity:.6;">Démolition</td><td>' + mon.demolition_year + '</td></tr>' : '') +
-                (mon.architect ? '<tr><td style="opacity:.6;">Architecte</td><td>' + mon.architect + '</td></tr>' : '') +
-                (mon.architectural_style ? '<tr><td style="opacity:.6;">Style</td><td>' + mon.architectural_style + '</td></tr>' : '') +
-                (mon.height_meters ? '<tr><td style="opacity:.6;">Hauteur</td><td>' + mon.height_meters + ' m</td></tr>' : '') +
-                (mon.floors ? '<tr><td style="opacity:.6;">Étages</td><td>' + mon.floors + '</td></tr>' : '') +
-                (locNames.length ? '<tr><td style="opacity:.6;">Lieu</td><td>📍 ' + locNames.join(', ') + '</td></tr>' : '') +
+                '<tr><td style="opacity:.6;">Année</td><td>' + entry.year + (entry.end_year ? ' – ' + entry.end_year : '') + '</td></tr>' +
+                extraRows +
+                (entry.location ? '<tr><td style="opacity:.6;">Lieu</td><td>📍 ' + entry.location + '</td></tr>' : '') +
                 '</table>' +
-                (mon.summary ? '<p class="et-event-desc" style="margin-top:8px;">' + mon.summary + '</p>' : '') +
+                (entry.summary ? '<p class="et-event-desc" style="margin-top:8px;">' + entry.summary + '</p>' : '') +
                 '</div>';
             mtDetailCard.innerHTML = html;
         }

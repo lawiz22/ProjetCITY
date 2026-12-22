@@ -5,12 +5,13 @@
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 {% endblock %}
 
-{% block hero_title %}{% endblock %}
+{% block hero_bar %}{% endblock %}
 
 {% block content %}
-<section class="panel map-panel-full">
-    <div class="map-toolbar">
-        <div class="map-toolbar-left">
+<section class="panel map-panel-full" style="margin-top:0;">
+    <!-- Row 1: Mode pills cleanly at the top -->
+    <div class="map-toolbar" style="padding:.55rem .85rem;">
+        <div class="map-toolbar-left" style="width:100%;">
             <div class="map-layer-pills" id="map-theme-pills">
                 <button type="button" class="map-layer-pill is-active" data-theme="population">Population</button>
                 <button type="button" class="map-layer-pill" data-theme="growth">Croissance</button>
@@ -21,35 +22,14 @@
                 <button type="button" class="map-layer-pill" data-theme="density">Densité</button>
                 <button type="button" class="map-layer-pill map-layer-pill--time" data-theme="timetravel">⏳ Voyage dans le temps</button>
                 <button type="button" class="map-layer-pill map-layer-pill--time" data-theme="eventtravel">📜 Événements dans le temps</button>
-                <button type="button" class="map-layer-pill map-layer-pill--time" data-theme="monumenttravel">🏛️ Monuments dans le temps</button>
+                <button type="button" class="map-layer-pill map-layer-pill--time" data-theme="monumenttravel">🏛️ Patrimoine &amp; Œuvres dans le temps</button>
             </div>
-        </div>
-        <div class="map-toolbar-right">
-            <select id="map-tile-select" class="map-tile-select" title="Fond de carte">
-                <option value="carto-voyager">🗺️ CARTO Voyager</option>
-                <option value="carto-positron">🗺️ CARTO Positron</option>
-                <option value="carto-dark">🌑 CARTO Dark Matter</option>
-                <option value="osm">🗺️ OpenStreetMap</option>
-                <option value="esri-satellite">🛰️ Esri Satellite</option>
-                <option value="esri-topo">⛰️ Esri Topo</option>
-                <option value="opentopomap">⛰️ OpenTopoMap</option>
-                <option value="ohm-historical">🏛️ Historical Map (OHM)</option>
-            </select>
-            <select id="ohm-style-select" class="map-tile-select" title="Style historique" style="display:none;">
-                <option value="ohm-main">🏛️ Historique</option>
-                <option value="ohm-woodblock">🪵 Bloc de bois</option>
-                <option value="ohm-japanese">🌸 Rouleau japonais</option>
-                <option value="ohm-railway">🚂 Voie ferrée</option>
-            </select>
-            <input id="map-search-filter" type="text" placeholder="🔍 Rechercher une ville…" class="map-search-input">
-            <button type="button" id="map-save-default" class="map-save-pill" title="Sauvegarder cette vue par défaut">💾</button>
-            <button type="button" id="map-refresh-btn" class="map-refresh-pill" title="Rafraîchir les données">⟳</button>
         </div>
     </div>
 
-    <!-- Inline filters row -->
-    <div class="map-filter-row">
-        <div class="map-filter-left">
+    <!-- Row 2: Filters + Tile provider + Search + Map Frame Height slider -->
+    <div class="map-filter-row" style="gap:.5rem .75rem;flex-wrap:wrap;align-items:center;">
+        <div class="map-filter-left" style="display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;">
             <div class="dir-filter">
                 <select id="map-filter-country">
                     <option value="">Tous les pays</option>
@@ -72,8 +52,32 @@
                     </div>
                 </div>
             </div>
+            <select id="map-tile-select" class="map-tile-select" title="Fond de carte">
+                <option value="carto-voyager">🗺️ CARTO Voyager</option>
+                <option value="carto-positron">🗺️ CARTO Positron</option>
+                <option value="carto-dark">🌑 CARTO Dark Matter</option>
+                <option value="osm">🗺️ OpenStreetMap</option>
+                <option value="esri-satellite">🛰️ Esri Satellite</option>
+                <option value="esri-topo">⛰️ Esri Topo</option>
+                <option value="opentopomap">⛰️ OpenTopoMap</option>
+                <option value="ohm-historical">🏛️ Historical Map (OHM)</option>
+            </select>
+            <select id="ohm-style-select" class="map-tile-select" title="Style historique" style="display:none;">
+                <option value="ohm-main">🏛️ Historique</option>
+                <option value="ohm-woodblock">🪵 Bloc de bois</option>
+                <option value="ohm-japanese">🌸 Rouleau japonais</option>
+                <option value="ohm-railway">🚂 Voie ferrée</option>
+            </select>
+            <input id="map-search-filter" type="text" placeholder="🔍 Rechercher une ville…" class="map-search-input">
+            <button type="button" id="map-save-default" class="map-save-pill" title="Sauvegarder cette vue par défaut">💾</button>
+            <button type="button" id="map-refresh-btn" class="map-refresh-pill" title="Rafraîchir les données">⟳</button>
         </div>
-        <div class="map-filter-right">
+        <div class="map-filter-right" style="display:flex;align-items:center;gap:.65rem;flex-wrap:wrap;">
+            <label class="map-pop-label" title="Ajuster la hauteur du cadre de la carte pour lire les infos en bas">
+                📐 Cadre
+                <input id="map-frame-height-slider" type="range" min="300" max="900" step="20" value="560" style="width:90px;">
+                <span id="map-frame-height-value" class="helper-text" style="min-width:42px;">560px</span>
+            </label>
             <label class="map-pop-label">
                 Pop. min
                 <input id="map-population-filter" type="range" min="0" max="5000000" step="50000" value="0">
@@ -266,11 +270,11 @@
         </div>
     </div>
 
-    <!-- ═══════════ Monument Time-Travel slider panel (hidden by default) ═══════════ -->
+    <!-- ═══════════ Monument / Person / Invention / Creation Time-Travel slider panel ═══════════ -->
     <div class="map-timetravel-panel" id="mt-tt-panel" style="display:none">
         <div class="map-tt-header">
             <span class="map-tt-icon">🏛️</span>
-            <span class="map-tt-title">Monuments dans le temps</span>
+            <span class="map-tt-title">Patrimoine &amp; Œuvres dans le temps</span>
             <span class="map-tt-year-display" id="mt-year-display">—</span>
             <span class="map-tt-city-count" id="mt-monument-count"></span>
         </div>
@@ -279,7 +283,7 @@
             <input type="range" id="mt-slider" class="map-tt-slider" min="0" max="100" value="50" step="1">
             <span class="map-tt-bound" id="mt-max-year">—</span>
         </div>
-        <div class="map-tt-controls">
+        <div class="map-tt-controls" style="flex-wrap:wrap;gap:.5rem;">
             <button type="button" class="tt-nav-btn" id="mt-back10" title="−10 ans">⏪</button>
             <button type="button" class="tt-nav-btn" id="mt-back1" title="−1 an">◀</button>
             <button type="button" id="mt-play-btn" class="map-tt-play" title="Lecture automatique">▶️ Lecture</button>
@@ -295,21 +299,27 @@
             <label class="tt-autozoom-label" title="Recentrer automatiquement la carte">
                 <input type="checkbox" id="mt-autozoom"> Auto-zoom
             </label>
+            <span style="display:inline-flex;align-items:center;gap:.65rem;margin-left:.5rem;padding:.2rem .65rem;border-radius:999px;background:rgba(15,23,42,.05);font-size:.82rem;">
+                <label style="display:inline-flex;align-items:center;gap:.25rem;cursor:pointer;margin:0;"><input type="checkbox" id="mt-show-monuments" checked style="width:auto;"> 🏛️ Monuments</label>
+                <label style="display:inline-flex;align-items:center;gap:.25rem;cursor:pointer;margin:0;"><input type="checkbox" id="mt-show-persons" checked style="width:auto;"> 🧑 Personnages</label>
+                <label style="display:inline-flex;align-items:center;gap:.25rem;cursor:pointer;margin:0;"><input type="checkbox" id="mt-show-inventions" checked style="width:auto;"> 💡 Inventions</label>
+                <label style="display:inline-flex;align-items:center;gap:.25rem;cursor:pointer;margin:0;"><input type="checkbox" id="mt-show-creations" checked style="width:auto;"> 🎨 Créations</label>
+            </span>
         </div>
     </div>
 
-    <!-- Monument time-travel detail panels -->
+    <!-- Monument / Entity time-travel detail panels -->
     <div class="tt-details-row" id="mt-details-row" style="display:none">
-        <!-- Block 1: Active monuments list -->
+        <!-- Block 1: Active items list -->
         <div class="tt-detail-block tt-cities-block">
-            <h3 class="tt-detail-title">🏛️ Monuments visibles <span id="mt-block1-count" class="tt-block1-count"></span></h3>
+            <h3 class="tt-detail-title">🗺️ Éléments visibles <span id="mt-block1-count" class="tt-block1-count"></span></h3>
             <div class="tt-table-scroll" id="mt-monuments-list"></div>
         </div>
-        <!-- Block 2: Monument detail card -->
+        <!-- Block 2: Selected item detail card -->
         <div class="tt-detail-block tt-annotations-block">
-            <h3 class="tt-detail-title">📋 Détail du monument</h3>
+            <h3 class="tt-detail-title">📋 Détail</h3>
             <div class="tt-annotations-scroll" id="mt-detail-card">
-                <p class="tt-no-data">Cliquez sur un monument pour voir ses détails.</p>
+                <p class="tt-no-data">Cliquez sur un élément pour voir ses détails.</p>
             </div>
         </div>
     </div>
@@ -321,5 +331,5 @@
 <script src="{{ url_for('static', filename='js/leaflet.js') }}?v=5"></script>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js"></script>
-<script src="{{ url_for('static', filename='js/map.js') }}?v=42"></script>
+<script src="{{ url_for('static', filename='js/map.js') }}?v=43"></script>
 {% endblock %}
