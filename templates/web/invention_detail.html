@@ -363,12 +363,20 @@
         grid.innerHTML = '';
         imgs.forEach(function(img) {
             var card = document.createElement('div');
-            card.className = 'photo-search-item';
-            card.style.cursor = 'pointer';
-            card.innerHTML = '<img src="' + img.thumb_url + '" loading="lazy" alt="">';
+            card.className = 'photo-search-card';
+            card.style.cssText = 'position:relative;border-radius:8px;overflow:hidden;border:2px solid transparent;cursor:pointer;background:#f8fafc;';
+            var dims = (img.width && img.height) ? '<span style="position:absolute;left:4px;bottom:4px;background:rgba(15,23,42,.72);color:#fff;font-size:.68rem;padding:1px 5px;border-radius:4px;">' + img.width + '×' + img.height + '</span>' : '';
+            card.innerHTML = '<img src="' + img.thumb_url + '" loading="lazy" alt="" style="width:100%;height:150px;object-fit:cover;display:block;">' + dims;
             card.addEventListener('click', function() {
-                if (selected[img.url]) { delete selected[img.url]; card.classList.remove('selected'); }
-                else { selected[img.url] = img; card.classList.add('selected'); }
+                if (selected[img.url]) {
+                    delete selected[img.url];
+                    card.classList.remove('selected');
+                    card.style.borderColor = 'transparent';
+                } else {
+                    selected[img.url] = img;
+                    card.classList.add('selected');
+                    card.style.borderColor = '#2563eb';
+                }
                 updateSel();
             });
             grid.appendChild(card);
