@@ -25,6 +25,9 @@ _FIELDS = {
     "monument": ("monument_name", "summary", "description", "history", "significance",
                  "architectural_style"),
     "legend": ("legend_name", "summary", "description", "history", "evidence"),
+    "invention": ("invention_name", "summary", "description", "how_it_works", "impact_society"),
+    "creation": ("creation_name", "summary", "description", "history", "significance",
+                 "movement_style", "medium_or_format"),
 }
 
 

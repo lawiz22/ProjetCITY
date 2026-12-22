@@ -630,11 +630,14 @@ def random_entity(entity: str) -> Response:
         "person":   ("dim_person",   "person_slug",   "web.person_detail",   "person_slug"),
         "monument": ("dim_monument", "monument_slug", "web.monument_detail", "monument_slug"),
         "legend":   ("dim_legend",   "legend_slug",   "web.legend_detail",   "legend_slug"),
+        "invention": ("dim_invention", "invention_slug", "web.invention_detail", "invention_slug"),
+        "creation":  ("dim_creation",  "creation_slug",  "web.creation_detail",  "creation_slug"),
     }
     fallback = {
         "city": "web.city_directory", "region": "web.region_directory", "country": "web.country_directory",
         "event": "web.events_list", "person": "web.persons_list",
         "monument": "web.monuments_list", "legend": "web.legends_list",
+        "invention": "web.inventions_list", "creation": "web.creations_list",
     }
     if entity not in conf:
         flash("Type d'entité inconnu pour l'aléatoire.", "error")

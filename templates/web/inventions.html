@@ -59,9 +59,9 @@
     </div>
 
     {% if inventions %}
-    <div id="inv-dir-grid" class="city-directory-grid city-directory-grid-{{ view_mode }}">
+    <div id="inv-dir-grid" class="event-grid event-grid-{{ view_mode }}">
         {% for inv in inventions %}
-        <a class="city-directory-card city-directory-card-{{ view_mode }}"
+        <a class="event-card event-card-{{ view_mode }}{% if inv.primary_photo %} event-card-has-photo{% endif %}"
            href="{{ url_for('web.invention_detail', invention_slug=inv.invention_slug) }}"
            data-category="{{ inv.invention_category }}"
            data-period="{{ inv.period_label or '' }}"
@@ -69,26 +69,30 @@
            data-year="{{ inv.invention_year or 0 }}"
            data-name="{{ inv.invention_name }}"
            data-search="{{ (inv.invention_name ~ ' ' ~ (inv.inventor_text or '') ~ ' ' ~ (inv.summary or ''))|lower }}">
-            <div class="city-directory-media">
-                {% if inv.primary_photo %}
+            {% if inv.primary_photo %}
+            <div class="event-card-thumb">
                 <img src="{{ url_for('static', filename=inv.primary_photo|thumb_url) }}" alt="{{ inv.invention_name }}" loading="lazy">
-                {% else %}
-                <div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:2.4rem;background:linear-gradient(135deg,#fef3c7,#fde68a);">
-                    {{ category_emojis.get(inv.invention_category, '💡') }}
-                </div>
-                {% endif %}
             </div>
-            <div class="city-directory-body">
-                <h3>{{ inv.invention_name }}</h3>
-                <div class="city-directory-meta">
-                    <span>{{ category_emojis.get(inv.invention_category, '💡') }} {{ category_labels.get(inv.invention_category, inv.invention_category) }}</span>
-                    {% if inv.invention_year %}<span>· {{ inv.invention_year }}</span>{% endif %}
-                    {% if inv.period_label %}<span>· {{ inv.period_label }}</span>{% endif %}
-                    {% if inv.patent_count %}<span>· 📜 {{ inv.patent_count }}</span>{% endif %}
+            {% endif %}
+            <div class="event-card-body">
+                <div class="event-card-header">
+                    <span class="event-card-year">{{ inv.invention_year or '?' }}</span>
+                    <span class="event-card-cat badge badge-{{ inv.invention_category }}">
+                        {{ category_emojis.get(inv.invention_category, '💡') }} {{ category_labels.get(inv.invention_category, inv.invention_category) }}
+                    </span>
+                    {% if inv.invention_level == 1 %}
+                    <span class="event-card-level event-level-major" title="Impact mondial">⭐</span>
+                    {% endif %}
                 </div>
+                <h3 class="event-card-title">{{ inv.invention_name }}</h3>
                 {% if inv.inventor_text %}
-                <p style="margin:.25rem 0 0;font-size:.82rem;opacity:.8;">🧑 {{ inv.inventor_text }}</p>
+                <div class="event-card-dates">🧑 {{ inv.inventor_text }}</div>
                 {% endif %}
+                <div class="event-card-meta">
+                    {% if inv.period_label %}<span>🕰️ {{ inv.period_label }}</span>{% endif %}
+                    {% if inv.patent_count %}<span>📜 {{ inv.patent_count }} brevet{% if inv.patent_count > 1 %}s{% endif %}</span>{% endif %}
+                    {% if inv.photo_count %}<span>📷 {{ inv.photo_count }}</span>{% endif %}
+                </div>
             </div>
         </a>
         {% endfor %}

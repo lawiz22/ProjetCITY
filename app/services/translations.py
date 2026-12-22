@@ -14,7 +14,8 @@ from .audit import log_action
 
 KINDS = {"ui": "Interface et PDF", "city": "Villes", "region": "Régions",
          "country": "Pays", "event": "Événements", "person": "Personnalités",
-         "monument": "Monuments", "legend": "Légendes"}
+         "monument": "Monuments", "legend": "Légendes",
+         "invention": "Inventions", "creation": "Créations"}
 PROPOSALS = {"ai", "edit", "restore"}
 PAGE_TITLES = {
     "login": "Connexion", "register": "Inscription", "dashboard": "Dashboard",
@@ -23,7 +24,8 @@ PAGE_TITLES = {
     "coverage": "Couverture géographique", "population": "Population de référence",
     "options": "Options", "ai": "AI Lab", "events": "Événements historiques",
     "persons": "Personnages historiques", "monuments": "Monuments et bâtiments",
-    "legends": "Légendes et événements inexpliqués", "admin": "Administration",
+    "legends": "Légendes et événements inexpliqués",
+    "inventions": "Inventions", "creations": "Créations", "admin": "Administration",
     "users": "Gestion des utilisateurs", "audit": "Journal d'audit",
     "translations": "Langues et traductions", "jobs": "Lots de traduction",
 }

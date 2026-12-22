@@ -64,9 +64,9 @@
     </div>
 
     {% if creations %}
-    <div id="cr-dir-grid" class="city-directory-grid city-directory-grid-{{ view_mode }}">
+    <div id="cr-dir-grid" class="event-grid event-grid-{{ view_mode }}">
         {% for cr in creations %}
-        <a class="city-directory-card city-directory-card-{{ view_mode }}"
+        <a class="event-card event-card-{{ view_mode }}{% if cr.primary_photo %} event-card-has-photo{% endif %}"
            href="{{ url_for('web.creation_detail', creation_slug=cr.creation_slug) }}"
            data-category="{{ cr.creation_category }}"
            data-subcategory="{{ cr.creation_subcategory or 'autre' }}"
@@ -75,28 +75,31 @@
            data-year="{{ cr.creation_year or 0 }}"
            data-name="{{ cr.creation_name }}"
            data-search="{{ (cr.creation_name ~ ' ' ~ (cr.creator_text or '') ~ ' ' ~ (cr.movement_style or '') ~ ' ' ~ (cr.summary or ''))|lower }}">
-            <div class="city-directory-media">
-                {% if cr.primary_photo %}
+            {% if cr.primary_photo %}
+            <div class="event-card-thumb">
                 <img src="{{ url_for('static', filename=cr.primary_photo|thumb_url) }}" alt="{{ cr.creation_name }}" loading="lazy">
-                {% else %}
-                <div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:2.4rem;background:linear-gradient(135deg,#ede9fe,#ddd6fe);">
-                    {{ category_emojis.get(cr.creation_category, '🎨') }}
-                </div>
-                {% endif %}
             </div>
-            <div class="city-directory-body">
-                <h3>{{ cr.creation_name }}</h3>
-                <div class="city-directory-meta">
-                    <span>{{ category_emojis.get(cr.creation_category, '🎨') }} {{ category_labels.get(cr.creation_category, cr.creation_category) }}</span>
-                    {% if cr.creation_subcategory and cr.creation_subcategory != 'autre' %}
-                    <span>· {{ subcategory_labels.get(cr.creation_subcategory, cr.creation_subcategory) }}</span>
+            {% endif %}
+            <div class="event-card-body">
+                <div class="event-card-header">
+                    <span class="event-card-year">{{ cr.creation_year or '?' }}{% if cr.creation_end_year %}–{{ cr.creation_end_year }}{% endif %}</span>
+                    <span class="event-card-cat badge badge-{{ cr.creation_category }}">
+                        {{ category_emojis.get(cr.creation_category, '🎨') }} {{ category_labels.get(cr.creation_category, cr.creation_category) }}
+                        {% if cr.creation_subcategory and cr.creation_subcategory != 'autre' %} · {{ subcategory_labels.get(cr.creation_subcategory, cr.creation_subcategory) }}{% endif %}
+                    </span>
+                    {% if cr.creation_level == 1 %}
+                    <span class="event-card-level event-level-major" title="Portée mondiale">⭐</span>
                     {% endif %}
-                    {% if cr.creation_year %}<span>· {{ cr.creation_year }}</span>{% endif %}
-                    {% if cr.period_label %}<span>· {{ cr.period_label }}</span>{% endif %}
                 </div>
+                <h3 class="event-card-title">{{ cr.creation_name }}</h3>
                 {% if cr.creator_text %}
-                <p style="margin:.25rem 0 0;font-size:.82rem;opacity:.8;">🧑 {{ cr.creator_text }}</p>
+                <div class="event-card-dates">🧑 {{ cr.creator_text }}</div>
                 {% endif %}
+                <div class="event-card-meta">
+                    {% if cr.period_label %}<span>🕰️ {{ cr.period_label }}</span>{% endif %}
+                    {% if cr.movement_style %}<span>🎨 {{ cr.movement_style }}</span>{% endif %}
+                    {% if cr.photo_count %}<span>📷 {{ cr.photo_count }}</span>{% endif %}
+                </div>
             </div>
         </a>
         {% endfor %}
