@@ -5568,6 +5568,34 @@ def ai_lab() -> str:
     ).fetchall()]
     countries_for_legend = countries_for_region
     regions_for_legend = regions_for_event
+    # --- All available countries & regions for Ville suggestion (dim_country + dim_region + dim_city + ref_city) ---
+    _city_countries_set: set[str] = set()
+    _city_regions_map: dict[str, set[str]] = {}
+    for r in conn.execute("SELECT country_name FROM dim_country WHERE country_name IS NOT NULL").fetchall():
+        _city_countries_set.add(r["country_name"].strip())
+    for r in conn.execute("SELECT country_name, region_name FROM dim_region WHERE country_name IS NOT NULL").fetchall():
+        c = r["country_name"].strip()
+        _city_countries_set.add(c)
+        if r["region_name"]:
+            _city_regions_map.setdefault(c, set()).add(r["region_name"].strip())
+    for r in conn.execute("SELECT DISTINCT country, region FROM dim_city WHERE country IS NOT NULL").fetchall():
+        c = r["country"].strip()
+        _city_countries_set.add(c)
+        if r["region"]:
+            _city_regions_map.setdefault(c, set()).add(r["region"].strip())
+    try:
+        for r in conn.execute("SELECT DISTINCT country, region FROM ref_city WHERE country IS NOT NULL").fetchall():
+            c = r["country"].strip()
+            _city_countries_set.add(c)
+            if r["region"]:
+                _city_regions_map.setdefault(c, set()).add(r["region"].strip())
+    except Exception:
+        pass
+    countries_for_city_suggest = sorted((c for c in _city_countries_set if c), key=lambda s: s.casefold())
+    regions_by_country_for_city = {
+        c: sorted(regs, key=lambda s: s.casefold())
+        for c, regs in _city_regions_map.items()
+    }
     cities_for_legend = [r["city_name"] for r in conn.execute(
         "SELECT city_name FROM dim_city ORDER BY LOWER(city_name), city_name"
     ).fetchall()]
@@ -5679,6 +5707,8 @@ def ai_lab() -> str:
         countries_for_legend=countries_for_legend,
         regions_for_legend=regions_for_legend,
         cities_for_legend=cities_for_legend,
+        countries_for_city_suggest=countries_for_city_suggest,
+        regions_by_country_for_city=regions_by_country_for_city,
         prompt_invention=prompt_invention,
         prompt_refine_invention=prompt_refine_invention,
         invention_category_labels=INV_CAT_LABELS,
@@ -5815,147 +5845,121 @@ def options_generate() -> Response:
 @web.route("/ai-lab/suggest-city", methods=["POST"])
 @editor_required
 def ai_lab_suggest_city() -> Response:
-    """Suggest a city not yet in the DB, prioritizing missing regions."""
+    """Suggest a city not yet in the DB — either from Géo-couverture missing cities (ref_city) or randomly via AI."""
     from .services.ai_service import load_settings, generate_suggestion
+    from .services.relation_service import _norm_city, _norm_country, _norm_region
     from .db import get_db
     import random
 
+    filter_country = request.form.get("country", "").strip()
+    filter_region = request.form.get("region", "").strip()
+    use_geo = request.form.get("use_geo_coverage") == "on"
+
+    conn = get_db()
+    existing_rows = conn.execute(
+        "SELECT city_name, region, country FROM dim_city ORDER BY country, region"
+    ).fetchall()
+
+    # ---- Mode 1: Pick directly from missing major cities in Géo-couverture (ref_city) ----
+    if use_geo:
+        existing_keys = {
+            (_norm_city(r["city_name"]), _norm_country(r["country"]))
+            for r in existing_rows
+        }
+        try:
+            ref_rows = conn.execute(
+                "SELECT city_name, region, country, population, rank FROM ref_city ORDER BY country, region, rank"
+            ).fetchall()
+        except Exception:
+            ref_rows = []
+
+        fc_norm = _norm_country(filter_country) if filter_country else ""
+        fr_norm = _norm_region(filter_region) if filter_region else ""
+        missing: list[dict] = []
+        for rr in ref_rows:
+            if fc_norm and _norm_country(rr["country"]) != fc_norm:
+                continue
+            if fr_norm and _norm_region(rr["region"]) != fr_norm:
+                continue
+            if (_norm_city(rr["city_name"]), _norm_country(rr["country"])) in existing_keys:
+                continue
+            missing.append(dict(rr))
+
+        if not missing:
+            scope = ", ".join(filter(None, (filter_region, filter_country))) or "tous les pays"
+            return jsonify({
+                "success": False,
+                "error": f"Aucune ville manquante dans Géo-couverture pour {scope}. Décochez l'option pour une suggestion aléatoire IA.",
+            })
+
+        picked = random.choice(missing)
+        label_parts = [picked["city_name"]]
+        if picked.get("region"):
+            label_parts.append(picked["region"])
+        if picked.get("country") and not filter_country:
+            label_parts.append(picked["country"])
+        return jsonify({
+            "success": True,
+            "reply": ", ".join(label_parts),
+            "source": "geo_coverage",
+            "remaining": len(missing),
+        })
+
+    # ---- Mode 2: Completely random city via AI (any country/region) ----
     settings = load_settings()
     api_key = settings.get("api_key", "")
     if not api_key:
         return jsonify({"success": False, "error": f"Aucune clé API {settings.get('provider_label', 'IA')} configurée."})
 
     model = request.form.get("model", "").strip() or settings.get("model", "gpt-4.1-mini")
-    filter_country = request.form.get("country", "").strip()
-    filter_region = request.form.get("region", "").strip()
+    fc_norm = _norm_country(filter_country) if filter_country else ""
+    fr_norm = _norm_region(filter_region) if filter_region else ""
 
-    conn = get_db()
-
-    # All Canadian provinces/territories and US states
-    CA_REGIONS = [
-        "Alberta", "British Columbia", "Manitoba", "New Brunswick",
-        "Newfoundland and Labrador", "Northwest Territories", "Nova Scotia",
-        "Nunavut", "Ontario", "Prince Edward Island", "Québec",
-        "Saskatchewan", "Yukon",
-    ]
-    US_STATES = [
-        "Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado",
-        "Connecticut", "Delaware", "Florida", "Georgia", "Hawaii", "Idaho",
-        "Illinois", "Indiana", "Iowa", "Kansas", "Kentucky", "Louisiana",
-        "Maine", "Maryland", "Massachusetts", "Michigan", "Minnesota",
-        "Mississippi", "Missouri", "Montana", "Nebraska", "Nevada",
-        "New Hampshire", "New Jersey", "New Mexico", "New York",
-        "North Carolina", "North Dakota", "Ohio", "Oklahoma", "Oregon",
-        "Pennsylvania", "Rhode Island", "South Carolina", "South Dakota",
-        "Tennessee", "Texas", "Utah", "Vermont", "Virginia", "Washington",
-        "West Virginia", "Wisconsin", "Wyoming",
-    ]
-
-    # Get existing cities
-    existing_rows = conn.execute(
-        "SELECT city_name, region, country FROM dim_city ORDER BY country, region"
-    ).fetchall()
-
-    existing_in = set()
-    covered_ca = set()
-    covered_us = set()
-    for r in existing_rows:
-        existing_in.add(f"{r['city_name']}, {r['region']}")
-        if r["country"] == "Canada":
-            covered_ca.add(r["region"])
-        else:
-            covered_us.add(r["region"])
-
-    # ---- Specific region requested ----
     if filter_country and filter_region:
-        existing_in_region = [r["city_name"] for r in existing_rows
-                              if r["region"] == filter_region and r["country"] == filter_country]
+        existing_in_region = [
+            r["city_name"] for r in existing_rows
+            if _norm_country(r["country"]) == fc_norm and _norm_region(r["region"]) == fr_norm
+        ]
         if existing_in_region:
-            # Shuffle to vary the prompt and get different AI responses
             shuffled = list(existing_in_region)
             random.shuffle(shuffled)
             prompt = (
                 f"La région {filter_region} ({filter_country}) a déjà ces villes dans ma base: "
-                f"{', '.join(shuffled)}.\n"
+                f"{', '.join(shuffled[:80])}.\n"
                 f"Suggère UNE autre ville de {filter_region} qui n'est PAS dans cette liste. "
-                f"Choisis une ville différente à chaque fois, pas toujours la même. "
                 f"Varie entre grandes villes, villes moyennes et petites villes connues.\n"
-                f"Réponds UNIQUEMENT avec: NomVille, {filter_region}\n"
-                f"Aucun autre texte."
+                f"Réponds UNIQUEMENT avec: NomVille, {filter_region}\nAucun autre texte."
             )
         else:
             prompt = (
-                f"Suggère la ville la plus grande et la plus connue de: {filter_region} ({filter_country}).\n"
-                f"Réponds UNIQUEMENT avec: NomVille, {filter_region}\n"
-                f"Aucun autre texte."
+                f"Suggère une ville notable de: {filter_region} ({filter_country}).\n"
+                f"Réponds UNIQUEMENT avec: NomVille, {filter_region}\nAucun autre texte."
             )
-
-    # ---- Country filter only: pick a random missing region in that country ----
     elif filter_country:
-        if filter_country == "Canada":
-            missing = [r for r in CA_REGIONS if r not in covered_ca]
-            all_regions = CA_REGIONS
-        else:
-            missing = [s for s in US_STATES if s not in covered_us]
-            all_regions = US_STATES
-
-        if missing:
-            pick = random.choice(missing)
-            prompt = (
-                f"Suggère la ville la plus grande et la plus connue de: {pick} ({filter_country}).\n"
-                f"Réponds UNIQUEMENT avec: NomVille, {pick}\n"
-                f"Aucun autre texte."
-            )
-        else:
-            # All regions covered for this country — least represented
-            region_counts = conn.execute(
-                """SELECT region, COUNT(*) as cnt FROM dim_city
-                   WHERE country = ? GROUP BY region ORDER BY cnt ASC LIMIT 5""",
-                (filter_country,)
-            ).fetchall()
-            pick = random.choice(region_counts)
-            names = [r["city_name"] for r in existing_rows
-                     if r["region"] == pick["region"] and r["country"] == filter_country]
-            prompt = (
-                f"La région {pick['region']} ({filter_country}) a seulement {pick['cnt']} ville(s) "
-                f"dans ma base: {', '.join(names)}.\n"
-                f"Suggère UNE ville populaire et connue de cette région qui n'est PAS dans cette liste.\n"
-                f"Réponds UNIQUEMENT avec: NomVille, {pick['region']}\n"
-                f"Aucun autre texte."
-            )
-
-    # ---- No filter: original behaviour ----
+        existing_in_country = [
+            f"{r['city_name']} ({r['region']})" for r in existing_rows
+            if _norm_country(r["country"]) == fc_norm
+        ]
+        random.shuffle(existing_in_country)
+        ex_txt = (
+            f"Ma base contient déjà ces villes pour {filter_country}: {', '.join(existing_in_country[:80])}.\n"
+            if existing_in_country else ""
+        )
+        prompt = (
+            f"{ex_txt}Suggère UNE ville réelle et notable de {filter_country} qui n'est PAS dans cette liste. "
+            f"Choisis aléatoirement dans différentes régions.\n"
+            f"Réponds UNIQUEMENT avec: NomVille, Région, {filter_country}\nAucun autre texte."
+        )
     else:
-        missing_ca = [r for r in CA_REGIONS if r not in covered_ca]
-        missing_us = [s for s in US_STATES if s not in covered_us]
+        sample = [f"{r['city_name']} ({r['country']})" for r in existing_rows]
+        random.shuffle(sample)
+        prompt = (
+            f"Suggère UNE ville réelle et notable n'importe où dans le monde (varie les continents, pays et tailles) "
+            f"qui n'est PAS parmi celles-ci: {', '.join(sample[:80])}.\n"
+            f"Réponds UNIQUEMENT avec: NomVille, Région, Pays\nAucun autre texte."
+        )
 
-        if missing_ca or missing_us:
-            all_missing = [("Canada", r) for r in missing_ca] + [("United States", s) for s in missing_us]
-            pick = random.choice(all_missing)
-            prompt = (
-                f"Suggère la ville la plus grande et la plus connue de: {pick[1]} ({pick[0]}).\n"
-                f"Réponds UNIQUEMENT avec: NomVille, {pick[1]}\n"
-                f"Aucun autre texte."
-            )
-        else:
-            region_counts = conn.execute(
-                """SELECT country, region, COUNT(*) as cnt
-                   FROM dim_city GROUP BY country, region
-                   ORDER BY cnt ASC LIMIT 10"""
-            ).fetchall()
-            least = region_counts[:5]
-            pick = random.choice(least)
-            existing_in_region = [r["city_name"] for r in existing_rows
-                                  if r["region"] == pick["region"] and r["country"] == pick["country"]]
-            prompt = (
-                f"La région {pick['region']} ({pick['country']}) a seulement {pick['cnt']} ville(s) "
-                f"dans ma base: {', '.join(existing_in_region)}.\n"
-                f"Suggère UNE ville populaire et connue de cette région qui n'est PAS dans cette liste.\n"
-                f"Réponds UNIQUEMENT avec: NomVille, {pick['region']}\n"
-                f"Aucun autre texte."
-            )
-
-    result = generate_suggestion(api_key, model, prompt, max_tokens=50, temperature=0.9)
+    result = generate_suggestion(api_key, model, prompt, max_tokens=60, temperature=0.95)
     if result.get("success"):
         result["tokens_total"] = load_settings().get("tokens_used", 0)
     return jsonify(result)
