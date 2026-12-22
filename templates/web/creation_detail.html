@@ -490,20 +490,29 @@
     }
     function renderGrid(grid, imgs) {
         grid.innerHTML = '';
+        function esc(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
         imgs.forEach(function(img) {
             var card = document.createElement('div');
             card.className = 'photo-search-card';
             card.style.cssText = 'position:relative;border-radius:8px;overflow:hidden;border:2px solid transparent;cursor:pointer;background:#f8fafc;';
-            var dims = (img.width && img.height) ? '<span style="position:absolute;left:4px;bottom:4px;background:rgba(15,23,42,.72);color:#fff;font-size:.68rem;padding:1px 5px;border-radius:4px;">' + img.width + '×' + img.height + '</span>' : '';
-            card.innerHTML = '<img src="' + img.thumb_url + '" loading="lazy" alt="" style="width:100%;height:150px;object-fit:cover;display:block;">' + dims;
+            var cleanTitle = (img.title || '').replace(/^File:/i, '').replace(/_/g, ' ').replace(/\.(?:jpe?g|png|webp)$/i, '');
+            var descText = img.description || (cleanTitle + (img.source_label ? ' · ' + img.source_label : ''));
+            var sizeStr = (img.width && img.height) ? (img.width + '×' + img.height) : '';
+            card.title = [descText, sizeStr, img.source_page || ''].filter(Boolean).join('\n');
+            var dims = sizeStr ? '<span class="photo-search-size">' + sizeStr + '</span>' : '';
+            card.innerHTML =
+                '<img src="' + esc(img.thumb_url || img.url) + '" loading="lazy" alt="' + esc(cleanTitle) + '" style="width:100%;height:150px;object-fit:cover;display:block;">' +
+                '<span class="photo-search-check">✓</span>' +
+                '<span class="photo-search-caption">' + esc(descText) + '</span>' +
+                dims;
             card.addEventListener('click', function() {
                 if (selected[img.url]) {
                     delete selected[img.url];
-                    card.classList.remove('selected');
+                    card.classList.remove('selected', 'photo-search-selected');
                     card.style.borderColor = 'transparent';
                 } else {
                     selected[img.url] = img;
-                    card.classList.add('selected');
+                    card.classList.add('selected', 'photo-search-selected');
                     card.style.borderColor = '#2563eb';
                 }
                 updateSel();

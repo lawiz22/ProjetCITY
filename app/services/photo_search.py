@@ -1218,14 +1218,38 @@ def search_entity_gallery(
                 continue
             seen_keys.add(key)
             thumb = item.get("thumb_url") or item.get("thumb") or url
+            src_page = item.get("source_page") or ""
+            src_host = (urlsplit(src_page).hostname or "").lower()
+            if item.get("attribution"):
+                source_label = item["attribution"]
+            elif "commons.wikimedia.org" in src_host:
+                source_label = "Wikimedia Commons"
+            elif "fr.wikipedia.org" in src_host:
+                source_label = "Wikipedia FR"
+            elif "en.wikipedia.org" in src_host:
+                source_label = "Wikipedia EN"
+            elif src_host:
+                source_label = src_host.replace("www.", "")
+            else:
+                source_label = "Wikimedia"
+            clean_title = re.sub(r"^File:", "", item.get("title") or "").replace("_", " ").strip()
+            clean_title = re.sub(r"\.(?:jpe?g|png|webp)$", "", clean_title, flags=re.IGNORECASE).strip()
+            raw_desc = (item.get("description") or "").strip()
+            if raw_desc and source_label not in raw_desc:
+                full_desc = f"{raw_desc} · {source_label}"
+            elif clean_title:
+                full_desc = f"{clean_title} · {source_label}"
+            else:
+                full_desc = source_label
             deduped.append({
                 "url": url,
                 "thumb_url": thumb,
                 "title": item.get("title") or "",
-                "description": item.get("description") or item.get("attribution") or "",
+                "description": full_desc,
+                "source_label": source_label,
                 "width": item.get("width") or 0,
                 "height": item.get("height") or 0,
-                "source_page": item.get("source_page") or "",
+                "source_page": src_page,
             })
             if len(deduped) >= limit:
                 return deduped
