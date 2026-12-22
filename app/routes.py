@@ -633,11 +633,16 @@ def recent_additions() -> str:
     ).fetchone()
     counts = dict(count_row) if count_row else {}
 
+    view_mode = request.args.get("view", "compact").strip().lower()
+    if view_mode not in {"large", "medium", "small", "compact"}:
+        view_mode = "compact"
+
     return render_template(
         "web/recent.html",
         page_title="Derniers ajouts",
         items=items,
         category=category,
+        view_mode=view_mode,
         entity_types=_RECENT_ENTITY_TYPES,
         counts=counts,
     )

@@ -8,16 +8,32 @@
             <h2>🕒 Derniers ajouts</h2>
             <span id="recent-count">{{ items|length }} élément{% if items|length != 1 %}s{% endif %}</span>
         </div>
+        <div class="dir-controls">
+            <div class="view-switcher" role="group" aria-label="Mode d'affichage">
+                <a class="secondary-button inline-button view-mode-button view-mode-button-large {% if view_mode == 'large' %}is-active{% endif %}" href="{{ url_for('web.recent_additions', category=category or None, view='large') }}" aria-label="Vue gros bloc" title="Vue gros bloc">
+                    <span class="view-mode-icon view-mode-large" aria-hidden="true"></span>
+                </a>
+                <a class="secondary-button inline-button view-mode-button view-mode-button-medium {% if view_mode == 'medium' %}is-active{% endif %}" href="{{ url_for('web.recent_additions', category=category or None, view='medium') }}" aria-label="Vue moyen bloc" title="Vue moyen bloc">
+                    <span class="view-mode-icon view-mode-medium" aria-hidden="true"></span>
+                </a>
+                <a class="secondary-button inline-button view-mode-button view-mode-button-small {% if view_mode == 'small' %}is-active{% endif %}" href="{{ url_for('web.recent_additions', category=category or None, view='small') }}" aria-label="Vue petit bloc" title="Vue petit bloc">
+                    <span class="view-mode-icon view-mode-small" aria-hidden="true"></span>
+                </a>
+                <a class="secondary-button inline-button view-mode-button view-mode-button-compact {% if view_mode == 'compact' %}is-active{% endif %}" href="{{ url_for('web.recent_additions', category=category or None, view='compact') }}" aria-label="Vue liste" title="Vue liste">
+                    <span class="view-mode-icon view-mode-compact" aria-hidden="true"></span>
+                </a>
+            </div>
+        </div>
     </div>
 
     <!-- Category filter pills -->
     <div style="display:flex; flex-wrap:wrap; gap:.4rem; margin-bottom:1rem;">
-        <a href="{{ url_for('web.recent_additions') }}"
+        <a href="{{ url_for('web.recent_additions', view=view_mode) }}"
            class="recent-pill{% if not category %} recent-pill-active{% endif %}">
             Tout <span class="recent-pill-count">{{ counts.values()|sum }}</span>
         </a>
         {% for etype, info in entity_types.items() %}
-        <a href="{{ url_for('web.recent_additions', category=etype) }}"
+        <a href="{{ url_for('web.recent_additions', category=etype, view=view_mode) }}"
            class="recent-pill{% if category == etype %} recent-pill-active{% endif %}"
            style="--pill-color: {{ info.color }};">
             {{ info.emoji }} {{ info.label }}s
@@ -53,7 +69,7 @@
     </div>
 
     <!-- Items list -->
-    <div class="recent-list" id="recent-list">
+    <div class="recent-list recent-list-{{ view_mode }}" id="recent-list">
         {% for item in items %}
         <a class="recent-item" href="{{ item.detail_url }}"
            data-name="{{ item.entity_name }}"
@@ -143,8 +159,24 @@
     background: var(--bg-tertiary, #e5e7eb);
 }
 
-/* --- Items list --- */
+/* --- Items list & grid view modes --- */
 .recent-list { display: flex; flex-direction: column; gap: .5rem; }
+.recent-list-large { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: .9rem; }
+.recent-list-medium { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: .75rem; }
+.recent-list-small { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: .6rem; }
+.recent-list-large .recent-item,
+.recent-list-medium .recent-item,
+.recent-list-small .recent-item {
+    flex-direction: column; padding: 0; overflow: hidden;
+}
+.recent-list-large .recent-item-photo { width: 100%; height: 190px; min-width: 0; border-radius: 0; }
+.recent-list-medium .recent-item-photo { width: 100%; height: 145px; min-width: 0; border-radius: 0; }
+.recent-list-small .recent-item-photo { width: 100%; height: 110px; min-width: 0; border-radius: 0; }
+.recent-list-large .recent-item-body,
+.recent-list-medium .recent-item-body { padding: .7rem .8rem; width: 100%; box-sizing: border-box; }
+.recent-list-small .recent-item-body { padding: .5rem .6rem; width: 100%; box-sizing: border-box; }
+.recent-list-small .recent-item-desc { display: none; }
+.recent-list-small .recent-item-title { font-size: .88rem; }
 .recent-item {
     display: flex; gap: .8rem; padding: .7rem;
     border: 1px solid var(--border, #e5e7eb); border-radius: 10px;
