@@ -2004,6 +2004,9 @@ _ITEM_EVENT_KW = (
     "bataille", "guerre", "siege", "traite", "accord", "mission diplomatique", "expedition",
     "revolution", "crise", "incendie", "exposition universelle", "fondation de", "defense de",
     "seigneurie", "reforme", "abolition", "election", "independance", "decouverte de",
+    "prix nobel", "nobel", "medaille fields", "prix turing", "prix pulitzer", "prix goncourt",
+    "palme d or", "oscar", "distinction", "recompense", "ceremonie", "couronnement",
+    "congres", "conference", "sommet", "inauguration", "nomination",
 )
 
 
