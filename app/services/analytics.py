@@ -320,6 +320,8 @@ class AnalyticsService:
             legend_params,
         ).fetchall()
         legend_counts = {r["legend_type"]: r["cnt"] for r in legend_rows}
+        inv_count_row = connection.execute("SELECT COUNT(*) AS cnt FROM dim_invention").fetchone()
+        cr_count_row = connection.execute("SELECT COUNT(*) AS cnt FROM dim_creation").fetchone()
 
         return {
             "city_count": counts["city_count"] or 0,
@@ -332,6 +334,8 @@ class AnalyticsService:
             "event_count": event_count_row["cnt"] if event_count_row else 0,
             "person_count": person_count_row["cnt"] if person_count_row else 0,
             "monument_count": monument_count_row["cnt"] if monument_count_row else 0,
+            "invention_count": inv_count_row["cnt"] if inv_count_row else 0,
+            "creation_count": cr_count_row["cnt"] if cr_count_row else 0,
             "annotation_count": annotation_count_row["cnt"] if annotation_count_row else 0,
             "legend_count": legend_counts.get("legende", 0),
             "inexplique_count": legend_counts.get("inexplique", 0),

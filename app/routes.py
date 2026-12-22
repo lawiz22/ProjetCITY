@@ -170,6 +170,17 @@ def _dashboard_photo_backgrounds(country_names: list[str]) -> dict[str, str]:
             and (static_root / "images" / directory / row["slug"] / row["filename"]).is_file()
         ), None)
 
+    for key, (query, directory) in {
+        "inventions": ("SELECT e.invention_slug AS slug, p.filename FROM dim_invention_photo p JOIN dim_invention e ON e.invention_id = p.invention_id ORDER BY RANDOM() LIMIT 20", "inventions"),
+        "creations": ("SELECT e.creation_slug AS slug, p.filename FROM dim_creation_photo p JOIN dim_creation e ON e.creation_id = p.creation_id ORDER BY RANDOM() LIMIT 20", "creations"),
+    }.items():
+        rows = connection.execute(query).fetchall()
+        backgrounds[key] = next((
+            f"images/{directory}/{row['slug']}/{row['filename']}"
+            for row in rows
+            if (static_root / "images" / directory / row["slug"] / row["filename"]).is_file()
+        ), None)
+
     annotation_rows = connection.execute(
         "SELECT photo_filename AS filename FROM dim_annotation WHERE photo_filename IS NOT NULL ORDER BY RANDOM() LIMIT 20"
     ).fetchall()
@@ -418,6 +429,24 @@ def dashboard() -> str:
         region_groups=_dashboard_region_groups(active_options),
         dashboard_countries=active_options,
         dashboard_photos=_dashboard_photo_backgrounds(filters["country_names"]),
+        metrics=service.get_dashboard_metrics(filters),
+    )
+
+
+@web.route("/charts")
+def charts_page() -> str:
+    service = AnalyticsService()
+    filters = service.normalize_filters(request.args)
+    selected_options, active_options = _apply_dashboard_country_selection(filters)
+    filter_options = service.get_filter_options()
+    return render_template(
+        "web/charts.html",
+        page_title="Graphiques",
+        filters=filters,
+        filter_options=filter_options,
+        country_options=selected_options,
+        active_country_options=active_options,
+        region_groups=_dashboard_region_groups(active_options),
         metrics=service.get_dashboard_metrics(filters),
         growth_leaders=service.get_growth_leaders(filters),
         decline_leaders=service.get_decline_leader_cities(filters),

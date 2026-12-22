@@ -40,6 +40,9 @@
                 </a>
                 <nav class="nav-links">
                     <a href="{{ url_for('web.dashboard') }}">Dashboard</a>
+                    {% if current_user and current_user.role in ('admin', 'collaborateur') %}
+                    <a href="{{ url_for('web.ai_lab') }}">AI Lab</a>
+                    {% endif %}
                     <a href="{{ url_for('web.country_directory') }}">Pays</a>
                     <a href="{{ url_for('web.region_directory') }}">Régions</a>
                     <a href="{{ url_for('web.city_directory') }}">Villes</a>
@@ -59,9 +62,7 @@
                     {% if current_user and current_user.role in ('admin', 'editeur', 'collaborateur') %}
                     <a href="{{ url_for('web.sql_lab') }}">SQL Lab</a>
                     {% endif %}
-                    {% if current_user and current_user.role in ('admin', 'collaborateur') %}
-                    <a href="{{ url_for('web.ai_lab') }}">AI Lab</a>
-                    {% endif %}
+                    <a href="{{ url_for('web.charts_page') }}">Graphiques</a>
                     {% if current_user %}
                     <a href="{{ url_for('web.options') }}">Options</a>
                     {% endif %}
