@@ -464,9 +464,11 @@
             }
         });
 
-        /* Map Frame Height slider (resize the map container independently of map zoom) */
-        var frameSlider = document.getElementById('map-frame-height-slider');
-        var frameValEl  = document.getElementById('map-frame-height-value');
+        /* Map Frame Height & Width sliders (resize the map container freely in both axes) */
+        var frameSlider  = document.getElementById('map-frame-height-slider');
+        var frameValEl   = document.getElementById('map-frame-height-value');
+        var widthSlider  = document.getElementById('map-frame-width-slider');
+        var widthValEl   = document.getElementById('map-frame-width-value');
         if (frameSlider) {
             function applyFrameHeight(px) {
                 var h = Math.max(300, Math.min(900, parseInt(px, 10) || 560));
@@ -483,6 +485,25 @@
             frameSlider.addEventListener('input', function () {
                 applyFrameHeight(this.value);
                 localStorage.setItem('ccs-map-frame-height', this.value);
+            });
+        }
+        if (widthSlider) {
+            function applyFrameWidth(pct) {
+                var w = Math.max(45, Math.min(100, parseInt(pct, 10) || 100));
+                container.style.width = w + '%';
+                container.style.marginLeft = w < 100 ? 'auto' : '';
+                container.style.marginRight = w < 100 ? 'auto' : '';
+                if (widthValEl) widthValEl.textContent = w + '%';
+                setTimeout(function () { map.invalidateSize(); }, 20);
+            }
+            var savedFrameW = localStorage.getItem('ccs-map-frame-width');
+            if (savedFrameW) {
+                widthSlider.value = savedFrameW;
+                applyFrameWidth(savedFrameW);
+            }
+            widthSlider.addEventListener('input', function () {
+                applyFrameWidth(this.value);
+                localStorage.setItem('ccs-map-frame-width', this.value);
             });
         }
 

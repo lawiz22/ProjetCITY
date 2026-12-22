@@ -8,9 +8,47 @@
 {% block hero_bar %}{% endblock %}
 
 {% block content %}
+<!-- Rarely-used filters placed cleanly OUTSIDE the map panel -->
+<details class="map-outer-filters" style="margin:0 0 .5rem;padding:.4rem .8rem;border-radius:10px;background:rgba(255,253,248,.85);border:1px solid rgba(15,23,42,.08);">
+    <summary style="cursor:pointer;font-size:.82rem;font-weight:600;color:#475569;list-style:none;display:flex;align-items:center;gap:.45rem;">
+        <span>🎛️ Filtres géographiques (Pays · Régions · Pop. min)</span>
+        <span style="margin-left:auto;font-size:.76rem;opacity:.7;">Cliquer pour ouvrir / fermer ▾</span>
+    </summary>
+    <div style="display:flex;align-items:center;gap:.65rem;flex-wrap:wrap;margin-top:.55rem;padding-top:.5rem;border-top:1px solid rgba(15,23,42,.06);">
+        <div class="dir-filter" style="width:auto;">
+            <select id="map-filter-country" style="width:auto;min-width:150px;padding:.3rem .55rem;font-size:.82rem;">
+                <option value="">Tous les pays</option>
+                {% for c in countries %}
+                <option value="{{ c }}">{{ c }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="dir-filter dir-filter-region-wrap" style="width:auto;">
+            <button type="button" class="dir-region-toggle" id="map-region-toggle" style="width:auto;padding:.3rem .65rem;font-size:.82rem;">Toutes les régions <span class="dir-region-arrow">▾</span></button>
+            <div class="dir-region-dropdown" id="map-region-dropdown">
+                <div class="dir-region-actions">
+                    <button type="button" data-region-action="all">Tout cocher</button>
+                    <button type="button" data-region-action="none">Tout décocher</button>
+                </div>
+                <div class="dir-region-list" id="map-region-list">
+                    {% for r in regions %}
+                    <label><input type="checkbox" value="{{ r }}" checked> {{ r }}</label>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+        <label class="map-pop-label" style="margin:0;">
+            Pop. min
+            <input id="map-population-filter" type="range" min="0" max="5000000" step="50000" value="0" style="width:110px;">
+            <span id="map-population-value" class="helper-text">0</span>
+        </label>
+        <button type="button" id="map-reset-filters" class="map-reset-link" style="width:auto;margin-left:auto;">Réinitialiser</button>
+    </div>
+</details>
+
 <section class="panel map-panel-full" style="margin-top:0;">
     <!-- Row 1: Mode pills cleanly at the top -->
-    <div class="map-toolbar" style="padding:.55rem .85rem;">
+    <div class="map-toolbar" style="padding:.5rem .8rem;">
         <div class="map-toolbar-left" style="width:100%;">
             <div class="map-layer-pills" id="map-theme-pills">
                 <button type="button" class="map-layer-pill is-active" data-theme="population">Population</button>
@@ -27,32 +65,10 @@
         </div>
     </div>
 
-    <!-- Row 2: Filters + Tile provider + Search + Map Frame Height slider -->
-    <div class="map-filter-row" style="gap:.5rem .75rem;flex-wrap:wrap;align-items:center;">
-        <div class="map-filter-left" style="display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;">
-            <div class="dir-filter">
-                <select id="map-filter-country">
-                    <option value="">Tous les pays</option>
-                    {% for c in countries %}
-                    <option value="{{ c }}">{{ c }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div class="dir-filter dir-filter-region-wrap">
-                <button type="button" class="dir-region-toggle" id="map-region-toggle">Toutes les régions <span class="dir-region-arrow">▾</span></button>
-                <div class="dir-region-dropdown" id="map-region-dropdown">
-                    <div class="dir-region-actions">
-                        <button type="button" data-region-action="all">Tout cocher</button>
-                        <button type="button" data-region-action="none">Tout décocher</button>
-                    </div>
-                    <div class="dir-region-list" id="map-region-list">
-                        {% for r in regions %}
-                        <label><input type="checkbox" value="{{ r }}" checked> {{ r }}</label>
-                        {% endfor %}
-                    </div>
-                </div>
-            </div>
-            <select id="map-tile-select" class="map-tile-select" title="Fond de carte">
+    <!-- Row 2: Compact tile selector + search + save/refresh + Height & Width frame sliders -->
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:.5rem .75rem;flex-wrap:wrap;padding:.4rem .8rem .55rem;border-top:1px solid rgba(15,23,42,.06);">
+        <div style="display:flex;align-items:center;gap:.4rem;flex-wrap:wrap;">
+            <select id="map-tile-select" class="map-tile-select" title="Fond de carte" style="width:auto;padding:.28rem .55rem;font-size:.8rem;height:32px;">
                 <option value="carto-voyager">🗺️ CARTO Voyager</option>
                 <option value="carto-positron">🗺️ CARTO Positron</option>
                 <option value="carto-dark">🌑 CARTO Dark Matter</option>
@@ -62,29 +78,28 @@
                 <option value="opentopomap">⛰️ OpenTopoMap</option>
                 <option value="ohm-historical">🏛️ Historical Map (OHM)</option>
             </select>
-            <select id="ohm-style-select" class="map-tile-select" title="Style historique" style="display:none;">
+            <select id="ohm-style-select" class="map-tile-select" title="Style historique" style="display:none;width:auto;padding:.28rem .55rem;font-size:.8rem;height:32px;">
                 <option value="ohm-main">🏛️ Historique</option>
                 <option value="ohm-woodblock">🪵 Bloc de bois</option>
                 <option value="ohm-japanese">🌸 Rouleau japonais</option>
                 <option value="ohm-railway">🚂 Voie ferrée</option>
             </select>
-            <input id="map-search-filter" type="text" placeholder="🔍 Rechercher une ville…" class="map-search-input">
-            <button type="button" id="map-save-default" class="map-save-pill" title="Sauvegarder cette vue par défaut">💾</button>
-            <button type="button" id="map-refresh-btn" class="map-refresh-pill" title="Rafraîchir les données">⟳</button>
+            <input id="map-search-filter" type="text" placeholder="🔍 Rechercher une ville…" class="map-search-input" style="width:175px;padding:.28rem .6rem;font-size:.8rem;height:32px;">
+            <button type="button" id="map-save-default" class="map-save-pill" title="Sauvegarder cette vue par défaut" style="width:32px;min-width:32px;height:32px;padding:0;flex:0 0 32px;display:inline-flex;align-items:center;justify-content:center;">💾</button>
+            <button type="button" id="map-refresh-btn" class="map-refresh-pill" title="Rafraîchir les données" style="width:32px;min-width:32px;height:32px;padding:0;flex:0 0 32px;display:inline-flex;align-items:center;justify-content:center;">⟳</button>
         </div>
-        <div class="map-filter-right" style="display:flex;align-items:center;gap:.65rem;flex-wrap:wrap;">
-            <label class="map-pop-label" title="Ajuster la hauteur du cadre de la carte pour lire les infos en bas">
-                📐 Cadre
-                <input id="map-frame-height-slider" type="range" min="300" max="900" step="20" value="560" style="width:90px;">
-                <span id="map-frame-height-value" class="helper-text" style="min-width:42px;">560px</span>
+        <div style="display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;">
+            <label class="map-pop-label" title="Hauteur du cadre de la carte" style="margin:0;font-size:.78rem;">
+                ↕ Hauteur
+                <input id="map-frame-height-slider" type="range" min="300" max="900" step="20" value="560" style="width:82px;">
+                <span id="map-frame-height-value" class="helper-text" style="min-width:38px;">560px</span>
             </label>
-            <label class="map-pop-label">
-                Pop. min
-                <input id="map-population-filter" type="range" min="0" max="5000000" step="50000" value="0">
-                <span id="map-population-value" class="helper-text">0</span>
+            <label class="map-pop-label" title="Largeur du cadre de la carte" style="margin:0;font-size:.78rem;">
+                ↔ Largeur
+                <input id="map-frame-width-slider" type="range" min="45" max="100" step="5" value="100" style="width:82px;">
+                <span id="map-frame-width-value" class="helper-text" style="min-width:34px;">100%</span>
             </label>
             <span id="map-visible-count" class="map-visible-count">{{ map_payload.mapped_count }} villes</span>
-            <button type="button" id="map-reset-filters" class="map-reset-link">Réinitialiser</button>
         </div>
     </div>
 
@@ -331,5 +346,5 @@
 <script src="{{ url_for('static', filename='js/leaflet.js') }}?v=5"></script>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js"></script>
-<script src="{{ url_for('static', filename='js/map.js') }}?v=43"></script>
+<script src="{{ url_for('static', filename='js/map.js') }}?v=44"></script>
 {% endblock %}
