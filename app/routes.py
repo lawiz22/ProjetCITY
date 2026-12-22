@@ -3305,9 +3305,32 @@ def map_monument_time_travel_data():
             "detail_url": f"/creations/{slug}",
         }
 
-    # ── 4. Build continuous year range ──
+    # ── 4. Build smart adaptive year timeline based on date density ──
     if year_set:
-        all_years = list(range(min(year_set), max(year_set) + 1))
+        sorted_years = sorted(year_set)
+        smart_set: set[int] = set(sorted_years)
+        for idx_y in range(len(sorted_years) - 1):
+            a = sorted_years[idx_y]
+            b = sorted_years[idx_y + 1]
+            gap = b - a
+            if gap <= 1:
+                continue
+            if gap <= 15:
+                step = 1
+            elif gap <= 120:
+                step = 10
+            elif gap <= 600:
+                step = 50
+            elif gap <= 1500:
+                step = 100
+            else:
+                step = 250
+            first = ((a // step) + 1) * step
+            cur = first
+            while cur < b:
+                smart_set.add(cur)
+                cur += step
+        all_years = sorted(smart_set)
     else:
         all_years = []
 

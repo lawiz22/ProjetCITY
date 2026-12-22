@@ -291,19 +291,23 @@
             <span class="map-tt-icon">🏛️</span>
             <span class="map-tt-title">Patrimoine &amp; Œuvres dans le temps</span>
             <span class="map-tt-year-display" id="mt-year-display">—</span>
+            <span class="mt-step-badge" id="mt-step-badge" title="Résolution locale de la barre selon la densité des dates"></span>
             <span class="map-tt-city-count" id="mt-monument-count"></span>
         </div>
         <div class="map-tt-slider-wrap">
             <span class="map-tt-bound" id="mt-min-year">—</span>
-            <input type="range" id="mt-slider" class="map-tt-slider" min="0" max="100" value="50" step="1">
+            <div class="mt-slider-track-col">
+                <input type="range" id="mt-slider" class="map-tt-slider" min="0" max="100" value="50" step="1">
+                <div class="mt-ruler" id="mt-ruler" aria-label="Repères chronologiques"></div>
+            </div>
             <span class="map-tt-bound" id="mt-max-year">—</span>
         </div>
         <div class="map-tt-controls" style="flex-wrap:wrap;gap:.5rem;">
-            <button type="button" class="tt-nav-btn" id="mt-back10" title="−10 ans">⏪</button>
-            <button type="button" class="tt-nav-btn" id="mt-back1" title="−1 an">◀</button>
+            <button type="button" class="tt-nav-btn" id="mt-back10" title="−10 étapes">⏪</button>
+            <button type="button" class="tt-nav-btn" id="mt-back1" title="Étape précédente">◀</button>
             <button type="button" id="mt-play-btn" class="map-tt-play" title="Lecture automatique">▶️ Lecture</button>
-            <button type="button" class="tt-nav-btn" id="mt-fwd1" title="+1 an">▶</button>
-            <button type="button" class="tt-nav-btn" id="mt-fwd10" title="+10 ans">⏩</button>
+            <button type="button" class="tt-nav-btn" id="mt-fwd1" title="Étape suivante">▶</button>
+            <button type="button" class="tt-nav-btn" id="mt-fwd10" title="+10 étapes">⏩</button>
             <select id="mt-speed" class="map-tt-speed" title="Vitesse">
                 <option value="3000">Très lent</option>
                 <option value="1500">Lent</option>
@@ -346,5 +350,5 @@
 <script src="{{ url_for('static', filename='js/leaflet.js') }}?v=5"></script>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js"></script>
-<script src="{{ url_for('static', filename='js/map.js') }}?v=44"></script>
+<script src="{{ url_for('static', filename='js/map.js') }}?v=45"></script>
 {% endblock %}

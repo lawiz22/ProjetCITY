@@ -1705,6 +1705,7 @@
            Monument Time-Travel
            ═══════════════════════════════════════════════════════ */
         var mtData = null;
+        var mtTimeline = [];
         var mtLoading = false;
         var mtActive = false;
         var mtPlayInterval = null;
@@ -1712,6 +1713,8 @@
         var mtPanel = document.getElementById('mt-tt-panel');
         var mtSlider = document.getElementById('mt-slider');
         var mtYearDisplay = document.getElementById('mt-year-display');
+        var mtStepBadge = document.getElementById('mt-step-badge');
+        var mtRuler = document.getElementById('mt-ruler');
         var mtMonumentCount = document.getElementById('mt-monument-count');
         var mtMinYear = document.getElementById('mt-min-year');
         var mtMaxYear = document.getElementById('mt-max-year');
@@ -1722,6 +1725,139 @@
         var mtDetailCard = document.getElementById('mt-detail-card');
         var mtPreviousTileKey = null;
         var mtSelectedSlug = null;
+
+        function formatHistYear(y, shortForm) {
+            if (y === null || y === undefined || isNaN(y)) return '—';
+            if (y < 0) return Math.abs(y) + (shortForm ? ' av.' : ' av. J.-C.');
+            return String(y);
+        }
+
+        function buildSmartTimeline(yearSetObj) {
+            var sorted = Object.keys(yearSetObj).map(Number).filter(function (n) { return !isNaN(n); }).sort(function (a, b) { return a - b; });
+            if (!sorted.length) return [];
+            var out = {};
+            for (var i = 0; i < sorted.length; i++) out[sorted[i]] = true;
+            for (var j = 0; j < sorted.length - 1; j++) {
+                var a = sorted[j];
+                var b = sorted[j + 1];
+                var gap = b - a;
+                if (gap <= 1) continue;
+                var step = gap <= 15 ? 1 : (gap <= 120 ? 10 : (gap <= 600 ? 50 : (gap <= 1500 ? 100 : 250)));
+                var cur = (Math.floor(a / step) + 1) * step;
+                while (cur < b) {
+                    out[cur] = true;
+                    cur += step;
+                }
+            }
+            return Object.keys(out).map(Number).sort(function (a, b) { return a - b; });
+        }
+
+        function collectActiveMTYears(d) {
+            var ys = {};
+            if (!d) return [];
+            if (!mtShowMonuments || mtShowMonuments.checked) {
+                Object.keys(d.monuments || {}).forEach(function (slug) {
+                    var m = d.monuments[slug];
+                    if (m.construction_year != null) ys[m.construction_year] = true;
+                    if (m.demolition_year != null) ys[m.demolition_year] = true;
+                });
+            }
+            if (!mtShowPersons || mtShowPersons.checked) {
+                Object.keys(d.persons || {}).forEach(function (slug) {
+                    var p = d.persons[slug];
+                    if (p.year != null) ys[p.year] = true;
+                    if (p.end_year != null) ys[p.end_year] = true;
+                });
+            }
+            if (!mtShowInventions || mtShowInventions.checked) {
+                Object.keys(d.inventions || {}).forEach(function (slug) {
+                    var inv = d.inventions[slug];
+                    if (inv.year != null) ys[inv.year] = true;
+                });
+            }
+            if (!mtShowCreations || mtShowCreations.checked) {
+                Object.keys(d.creations || {}).forEach(function (slug) {
+                    var cr = d.creations[slug];
+                    if (cr.year != null) ys[cr.year] = true;
+                });
+            }
+            var built = buildSmartTimeline(ys);
+            return built.length ? built : (d.years || []);
+        }
+
+        function renderMTRuler(years) {
+            if (!mtRuler || !years || years.length < 2) {
+                if (mtRuler) mtRuler.innerHTML = '';
+                return;
+            }
+            var maxIdx = years.length - 1;
+            var candidates = [-3000, -2500, -2000, -1000, -500, 0, 500, 1000, 1500, 1600, 1700, 1750, 1800, 1850, 1900, 1925, 1950, 1975, 2000, 2020];
+            var ticks = [];
+            var lastPct = -999;
+
+            function nearestIdx(target) {
+                var best = 0, bestD = Infinity;
+                for (var i = 0; i < years.length; i++) {
+                    var diff = Math.abs(years[i] - target);
+                    if (diff < bestD) { bestD = diff; best = i; }
+                }
+                return { idx: best, dist: bestD };
+            }
+
+            candidates.forEach(function (c) {
+                if (c < years[0] || c > years[maxIdx]) return;
+                var hit = nearestIdx(c);
+                var pct = (hit.idx / maxIdx) * 100;
+                if (pct < 5 || pct > 95) return;
+                if (pct - lastPct < 9.5) return;
+                ticks.push({ idx: hit.idx, year: years[hit.idx], pct: pct });
+                lastPct = pct;
+            });
+
+            mtRuler.innerHTML = ticks.map(function (t) {
+                return '<button type="button" class="mt-ruler-tick" data-idx="' + t.idx + '" style="left:' + t.pct.toFixed(2) + '%" title="Aller à ' + formatHistYear(t.year) + '">' +
+                    formatHistYear(t.year, true) + '</button>';
+            }).join('');
+
+            mtRuler.querySelectorAll('.mt-ruler-tick').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    var idx = Number(btn.getAttribute('data-idx'));
+                    if (isNaN(idx) || !mtTimeline.length) return;
+                    mtSlider.value = idx;
+                    renderMonumentTravelYear(mtTimeline[idx]);
+                });
+            });
+        }
+
+        function updateMTStepBadge(idx) {
+            if (!mtStepBadge || !mtTimeline.length) return;
+            var prevGap = idx > 0 ? Math.abs(mtTimeline[idx] - mtTimeline[idx - 1]) : null;
+            var nextGap = idx < mtTimeline.length - 1 ? Math.abs(mtTimeline[idx + 1] - mtTimeline[idx]) : null;
+            var localStep = (prevGap !== null && nextGap !== null) ? Math.min(prevGap, nextGap) : (prevGap || nextGap || 1);
+            var label = localStep === 1 ? '±1 an' : ('±' + localStep + ' ans');
+            mtStepBadge.textContent = 'pas : ' + label;
+        }
+
+        function rebuildMTTimeline(keepYear) {
+            if (!mtData) return;
+            mtTimeline = collectActiveMTYears(mtData);
+            if (!mtTimeline.length) return;
+            mtSlider.min = 0;
+            mtSlider.max = mtTimeline.length - 1;
+            var targetIdx = mtTimeline.length - 1;
+            if (keepYear !== null && keepYear !== undefined) {
+                var bestDist = Infinity;
+                for (var i = 0; i < mtTimeline.length; i++) {
+                    var dist = Math.abs(mtTimeline[i] - keepYear);
+                    if (dist < bestDist) { bestDist = dist; targetIdx = i; }
+                }
+            }
+            mtSlider.value = targetIdx;
+            if (mtMinYear) mtMinYear.textContent = formatHistYear(mtTimeline[0], true);
+            if (mtMaxYear) mtMaxYear.textContent = formatHistYear(mtTimeline[mtTimeline.length - 1], true);
+            renderMTRuler(mtTimeline);
+            renderMonumentTravelYear(mtTimeline[targetIdx]);
+        }
 
         var mtCatColors = {
             gratte_ciel: '#3498db', hotel: '#e67e22', eglise: '#9b59b6',
@@ -1772,13 +1908,8 @@
             if (densityLeg) densityLeg.style.display = 'none';
 
             fetchMonumentTTData(function (d) {
-                if (!d.years.length) return;
-                mtSlider.min = 0;
-                mtSlider.max = d.years.length - 1;
-                mtSlider.value = d.years.length - 1;
-                mtMinYear.textContent = d.years[0];
-                mtMaxYear.textContent = d.years[d.years.length - 1];
-                renderMonumentTravelYear(d.years[d.years.length - 1]);
+                if (!d.years || !d.years.length) return;
+                rebuildMTTimeline(null);
             });
         }
 
@@ -1818,8 +1949,8 @@
             if (!cb) return;
             cb.addEventListener('change', function () {
                 if (!mtData || !mtActive || !mtSlider) return;
-                var y = mtData.years[Number(mtSlider.value)];
-                if (y !== undefined) renderMonumentTravelYear(y);
+                var curYear = mtTimeline[Number(mtSlider.value)];
+                rebuildMTTimeline(curYear);
             });
         });
 
@@ -1997,17 +2128,18 @@
             if (counts.invention) summaryParts.push('💡 ' + counts.invention);
             if (counts.creation) summaryParts.push('🎨 ' + counts.creation);
 
-            if (mtYearDisplay) mtYearDisplay.textContent = year;
+            if (mtYearDisplay) mtYearDisplay.textContent = formatHistYear(year);
+            if (mtSlider) updateMTStepBadge(Number(mtSlider.value));
             if (mtMonumentCount) mtMonumentCount.textContent = summaryParts.join(' · ') || '0 élément';
             if (ctrls.summary) {
-                ctrls.summary.textContent = activeItems.length + ' élément(s) en ' + year + (summaryParts.length ? ' (' + summaryParts.join(', ') + ')' : '') + '.';
+                ctrls.summary.textContent = activeItems.length + ' élément(s) en ' + formatHistYear(year) + (summaryParts.length ? ' (' + summaryParts.join(', ') + ')' : '') + '.';
             }
             if (ctrls.visibleCount) {
                 ctrls.visibleCount.textContent = activeItems.length + ' éléments';
             }
             var mtBlock1Count = document.getElementById('mt-block1-count');
             if (mtBlock1Count) {
-                mtBlock1Count.textContent = '— ' + activeItems.length + ' en ' + year;
+                mtBlock1Count.textContent = '— ' + activeItems.length + ' en ' + formatHistYear(year);
             }
 
             updateMTMonumentsList(activeItems, year);
@@ -2122,36 +2254,27 @@
         /* MT Slider */
         if (mtSlider) {
             mtSlider.addEventListener('input', function () {
-                if (!mtData) return;
+                if (!mtData || !mtTimeline.length) return;
                 var idx = Number(mtSlider.value);
-                var year = mtData.years[idx];
+                var year = mtTimeline[idx];
                 renderMonumentTravelYear(year);
             });
         }
 
-        /* MT Step navigation */
-        function mtStepYears(delta) {
-            if (!mtData || !mtData.years.length) return;
+        /* MT Step navigation (adaptive timeline steps) */
+        function mtStepIndices(stepDelta) {
+            if (!mtData || !mtTimeline.length) return;
             var curIdx = Number(mtSlider.value);
-            var curYear = mtData.years[curIdx];
-            var targetYear = curYear + delta;
-            var bestIdx = curIdx;
-            var bestDist = Infinity;
-            for (var i = 0; i < mtData.years.length; i++) {
-                var d = Math.abs(mtData.years[i] - targetYear);
-                if (d < bestDist) { bestDist = d; bestIdx = i; }
-            }
-            if (bestIdx === curIdx && delta > 0 && curIdx < mtData.years.length - 1) bestIdx = curIdx + 1;
-            if (bestIdx === curIdx && delta < 0 && curIdx > 0) bestIdx = curIdx - 1;
-            mtSlider.value = bestIdx;
-            renderMonumentTravelYear(mtData.years[bestIdx]);
+            var nextIdx = Math.max(0, Math.min(mtTimeline.length - 1, curIdx + stepDelta));
+            mtSlider.value = nextIdx;
+            renderMonumentTravelYear(mtTimeline[nextIdx]);
         }
 
         ['mt-back10','mt-back1','mt-fwd1','mt-fwd10'].forEach(function (id) {
             var btn = document.getElementById(id);
             if (btn) btn.addEventListener('click', function () {
                 var deltas = {'mt-back10': -10, 'mt-back1': -1, 'mt-fwd1': 1, 'mt-fwd10': 10};
-                mtStepYears(deltas[id]);
+                mtStepIndices(deltas[id]);
             });
         });
 
@@ -2167,19 +2290,19 @@
         if (mtPlayBtn) {
             mtPlayBtn.addEventListener('click', function () {
                 if (mtPlayInterval) { stopMTPlay(); return; }
-                if (!mtData || !mtData.years.length) return;
+                if (!mtData || !mtTimeline.length) return;
                 mtPlayBtn.textContent = '⏸️ Pause';
                 var speed = Number(mtSpeed.value) || 800;
                 mtPlayInterval = setInterval(function () {
                     var idx = Number(mtSlider.value);
-                    if (idx >= mtData.years.length - 1) {
+                    if (idx >= mtTimeline.length - 1) {
                         mtSlider.value = 0;
                         idx = 0;
                     } else {
                         idx++;
                         mtSlider.value = idx;
                     }
-                    renderMonumentTravelYear(mtData.years[idx]);
+                    renderMonumentTravelYear(mtTimeline[idx]);
                 }, speed);
             });
         }
@@ -2230,9 +2353,9 @@
                     } else if (etActive && etData) {
                         var idx = Number(etSlider.value);
                         renderEventTravelYear(etData.years[idx]);
-                    } else if (mtActive && mtData) {
+                    } else if (mtActive && mtData && mtTimeline.length) {
                         var idx = Number(mtSlider.value);
-                        renderMonumentTravelYear(mtData.years[idx]);
+                        renderMonumentTravelYear(mtTimeline[idx]);
                     } else { render(); }
                 });
                 el.addEventListener('change', function () {
@@ -2242,9 +2365,9 @@
                     } else if (etActive && etData) {
                         var idx = Number(etSlider.value);
                         renderEventTravelYear(etData.years[idx]);
-                    } else if (mtActive && mtData) {
+                    } else if (mtActive && mtData && mtTimeline.length) {
                         var idx = Number(mtSlider.value);
-                        renderMonumentTravelYear(mtData.years[idx]);
+                        renderMonumentTravelYear(mtTimeline[idx]);
                     } else { render(); }
                 });
             }

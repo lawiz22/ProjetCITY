@@ -4360,6 +4360,69 @@ body.geo-detail .city-sticky-nav .global-panels-toggle {
     background: linear-gradient(90deg, #a7d8d9, #0f8b8d, #264653);
 }
 
+.mt-slider-track-col {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.mt-slider-track-col .map-tt-slider {
+    width: 100%;
+    flex: none;
+}
+
+.mt-ruler {
+    position: relative;
+    height: 18px;
+    margin: 0 12px;
+}
+
+.mt-ruler-tick {
+    position: absolute;
+    top: 0;
+    transform: translateX(-50%);
+    width: auto !important;
+    padding: 0 3px;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-family: "Space Grotesk", sans-serif;
+    font-size: 0.68rem;
+    font-weight: 600;
+    line-height: 1.2;
+    cursor: pointer;
+    white-space: nowrap;
+    border-radius: 4px;
+    transition: color 0.12s, background 0.12s;
+}
+
+.mt-ruler-tick::before {
+    content: "";
+    display: block;
+    width: 1px;
+    height: 4px;
+    margin: 0 auto 1px;
+    background: rgba(15, 139, 141, 0.45);
+}
+
+.mt-ruler-tick:hover {
+    color: var(--accent-2);
+    background: rgba(15, 139, 141, 0.1);
+}
+
+.mt-step-badge {
+    font-family: "Space Grotesk", sans-serif;
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(15, 139, 141, 0.12);
+    color: var(--accent-2);
+    white-space: nowrap;
+}
+
 /* ── Time-travel controls ─────────────────────────────────── */
 .map-tt-controls {
     display: flex;
